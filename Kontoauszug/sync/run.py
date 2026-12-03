@@ -1,8 +1,10 @@
 """Unattended statement fetch: python -m sync.run. Exit 0 ok, 1 bank problem, 2 TAN needed."""
 
 import logging
+import socket
 import sys
 from datetime import datetime
+from urllib.parse import urlparse
 
 import requests
 from fints.client import NeedRetryResponse
@@ -100,6 +102,16 @@ def _fail(state, message, detail=None):
     return 1
 
 
+def _online(cfg):
+    """Bank host name resolves = the box has a network. shortcut: DNS-only check, enough
+    to tell "WLAN fehlt" from "Bank nicht erreichbar"."""
+    try:
+        socket.getaddrinfo(urlparse(cfg["bank"]["fints_url"]).hostname, 443)
+        return True
+    except (OSError, KeyError, TypeError, UnicodeError):
+        return False
+
+
 def _run():
     if fints_client.auth_marker().exists():
         log.error("login failed earlier; not retrying until the assistant clears it")
@@ -141,6 +153,8 @@ def _run():
         return _fail("bank_unreachable", NO_STATEMENTS, {"error": str(e)})
     except (FinTSConnectionError, requests.RequestException, OSError, FinTSError) as e:
         log.error("bank error: %s: %s", type(e).__name__, e)
+        if not _online(cfg):
+            status.write("network", "no_wifi")
         return _fail("bank_unreachable", None, {"error": type(e).__name__})
     except Exception as e:  # last resort: never crash without a status
         log.error("unexpected error: %s", type(e).__name__)
@@ -149,6 +163,7 @@ def _run():
               "new_statements": new}
     if skipped:
         detail["skipped_no_year"] = skipped
+    status.write("network", "ok")
     status.write("sync", "ok", detail=detail)
     log.info("sync ok, %d new statements", new)
     return 0

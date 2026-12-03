@@ -2,6 +2,7 @@ cups
 cups-ipp-utils
 cups-filters
 printer-driver-hpcups
+hplip
 avahi-daemon
 network-manager
 dnsmasq-base

@@ -109,6 +109,25 @@ def test_connection_error_is_bank_unreachable(setup, exc):
     assert _status()["state"] == "bank_unreachable"
 
 
+def _network():
+    return json.loads((paths.STATUS_DIR / "network.json").read_text())["state"]
+
+
+def test_offline_reports_no_wifi(setup, monkeypatch):
+    def no_dns(*a, **k):
+        raise OSError("no network")
+    monkeypatch.setattr(run.socket, "getaddrinfo", no_dns)
+    c = _client()
+    c.get_sepa_accounts.side_effect = requests.ConnectionError("x")
+    assert _run(c) == 1
+    assert _network() == "no_wifi"
+
+
+def test_success_reports_network_ok(setup):
+    assert _run(_client()) == 0
+    assert _network() == "ok"
+
+
 def test_no_statement_support(setup):
     c = _client()
     c.get_statements.side_effect = FinTSUnsupportedOperation("no HIKAUS")

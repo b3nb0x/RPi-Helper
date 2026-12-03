@@ -15,7 +15,7 @@ UNITS=/etc/systemd/system
 USER_NAME=auszugsdruck
 PACKAGES=(python3-venv python3-flask python3-yaml python3-cryptography python3-requests
 	python3-waitress python3-libgpiod network-manager cups cups-ipp-utils
-	printer-driver-hpcups avahi-daemon nftables sudo dnsmasq-base wpasupplicant
+	printer-driver-hpcups hplip avahi-daemon nftables sudo dnsmasq-base wpasupplicant
 	openssh-server) # dnsmasq-base: NM shared mode; openssh-server: admin toggle, off by default
 
 [[ $EUID -eq 0 ]] || { echo "install.sh: run as root" >&2; exit 1; }

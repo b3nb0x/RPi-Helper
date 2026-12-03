@@ -3,7 +3,7 @@
 {% block title %}Erster Abruf{% endblock %}
 {% block main %}
 <h1>Der erste Abruf hat nicht geklappt</h1>
-<p>Die Bank war gerade nicht erreichbar. Sie können es nochmal versuchen. Oder Sie schließen trotzdem ab: Dann versucht es die Box morgen um 8:30 Uhr von selbst.</p>
+<p>Die Bank war gerade nicht erreichbar. Sie können es nochmal versuchen. Oder Sie schließen trotzdem ab: Dann versucht es die Box morgen {{ when }} von selbst.</p>
 <form method="post" action="{{ url_for('main.step', name='fertig') }}">{{ csrf_field() }}
   <button type="submit" class="button">Nochmal versuchen</button>
 </form>

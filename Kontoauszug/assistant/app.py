@@ -751,7 +751,7 @@ def step_fertig(w, p):
         return msg("Das hat nicht geklappt", "Die Box konnte die Einrichtung nicht abschließen. "
                    "Bitte versuchen Sie es noch einmal.",
                    button=(url_for(".step", name="fertig"), "Nochmal versuchen"), step=p)
-    return render_template("fertig_fehler.html", p=p)
+    return render_template("fertig_fehler.html", p=p, when=schedule_time())
 
 
 # ---------- admin ----------
