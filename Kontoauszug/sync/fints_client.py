@@ -1,0 +1,51 @@
+import base64
+
+from fints.client import FinTS3PinTanClient
+
+from common import paths
+from common import secrets as secrets_store
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def make_client(cfg, secrets):
+    bank = cfg["bank"]
+    if not bank.get("product_id"):
+        raise ConfigError("bank.product_id is empty: register a FinTS product ID first")
+    state = secrets.get("fints_state")
+    client = FinTS3PinTanClient(
+        bank["blz"],
+        secrets["user_id"],
+        secrets["pin"],
+        bank["fints_url"],
+        customer_id=secrets.get("customer_id") or None,
+        tan_medium=bank.get("tan_medium") or None,
+        product_id=bank["product_id"],
+        from_data=base64.b64decode(state) if state else None,
+    )
+    select_tan(client, cfg)
+    return client
+
+
+def select_tan(client, cfg):
+    if cfg["bank"].get("tan_mechanism"):
+        client.set_tan_mechanism(cfg["bank"]["tan_mechanism"])
+
+
+def auth_marker():
+    return paths.STATE_DIR / "auth_failed"
+
+
+def clear_auth_failed():
+    auth_marker().unlink(missing_ok=True)
+
+
+def persist(client, secrets):
+    """Store the client state (system id, BPD/UPD) so the next run needs no new TAN setup."""
+    state = base64.b64encode(client.deconstruct(including_private=True)).decode()
+    fresh = secrets_store.load()  # the assistant may have changed other fields meanwhile
+    fresh["fints_state"] = state
+    secrets_store.save(fresh)
+    secrets["fints_state"] = state
