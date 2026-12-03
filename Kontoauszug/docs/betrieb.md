@@ -1,0 +1,135 @@
+# Betrieb der Auszugsdruck-Box
+
+Diese Anleitung ist für die Vertrauensperson, die sich um die Box kümmert.
+Die Einrichtung steht in [einrichtung.md](einrichtung.md).
+
+## So arbeitet die Box
+
+1. Jeden Tag um 8:30 Uhr (zufällig bis zu 5 Minuten später) startet ein Zeitplaner
+   (systemd-Timer `auszugsdruck-sync.timer`) den Abruf. War die Box zu dieser Zeit aus,
+   holt sie den Abruf nach dem Einschalten nach.
+2. Der Abruf (`auszugsdruck-sync.service`) fragt die Bank nach neuen Kontoauszügen.
+   Neue Auszüge legt er als PDF in die Warteschlange.
+3. Sobald dort etwas Neues liegt, startet der Druck (`auszugsdruck-print.service`).
+   Gedruckte Auszüge wandern ins Archiv.
+4. Ist der Drucker aus, bleibt der Auszug in der Warteschlange. Die Box versucht es alle
+   15 Minuten wieder (`auszugsdruck-print-retry.timer`), auch nach einem Neustart.
+
+Die Box merkt sich jeden abgerufenen Auszug. Jeder Auszug wird deshalb nur einmal gedruckt.
+
+## Die Statusseite
+
+Öffnen Sie im Heimnetz **http://auszugsbox.local** (oder die Adresse der Box mit Zahlen).
+Sie sehen:
+
+- die wichtigste Meldung (Tabelle der Meldungen im [Readme](../Readme.md#im-alltag)),
+- wann die Box zuletzt bei der Bank war,
+- wann sie zuletzt gedruckt hat,
+- wie viele Auszüge auf den Druck warten.
+
+Sind mehrere Dinge gestört, zeigt die Box das Wichtigste zuerst, in dieser Reihenfolge:
+Einrichtung nötig, WLAN fehlt, Bank nicht erreichbar, Neue TAN nötig, Kein Drucker gefunden.
+
+## Der Bereich „Für Vertrauenspersonen“
+
+Auf der Statusseite unten: „Für Vertrauenspersonen“. Dort melden Sie sich mit dem Passwort aus
+Schritt 6 der Einrichtung an. Nach 5 falschen Versuchen ist die Anmeldung 5 Minuten gesperrt.
+Nach 15 Minuten ohne Klick (spätestens nach 2 Stunden) werden Sie abgemeldet.
+
+| Schaltfläche | Wann? | Was passiert? |
+|---|---|---|
+| **Neue TAN-Freischaltung** | Meldung „Neue TAN nötig“ (etwa alle 90 bis 180 Tage) | Nur der TAN-Schritt der Einrichtung. Danach holt die Box sofort die Auszüge ab. |
+| **Zugangsdaten neu eingeben** | Meldung „Zugangsdaten prüfen“, oder PIN/Anmeldename haben sich geändert | Anmeldename, PIN und danach TAN neu. Bei falscher PIN bleiben die alten Daten erhalten. |
+| **Assistent neu starten** | Neues WLAN, neuer Drucker, andere Bank | Die Box öffnet wieder das WLAN „Auszugsbox-Setup“. Die ganze Einrichtung läuft neu. Die alten Daten gelten weiter, bis sie fertig ist. Im Heimnetz fragt der Assistent wieder nach dem Passwort. |
+| **SSH einschalten / ausschalten** | Nur für Fachleute, zur Fehlersuche | Schaltet den Fernzugang SSH (Port 22, nur aus dem Heimnetz) an oder aus. Standard: aus. |
+| **Box neu starten** | Wenn etwas hängt | Neustart, dauert etwa zwei Minuten. |
+| **Abmelden** | Am Ende | Beendet die Anmeldung. |
+
+Passwort vergessen? Dann hilft nur die [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht)
+und eine neue Einrichtung.
+
+**Hinweis zu SSH:** Das Abbild hat einen Benutzer `auszugsbox`, dessen Passwort gesperrt ist.
+Bevor Sie sich mit SSH anmelden können, müssen Sie einen SSH-Schlüssel für einen Benutzer
+hinterlegen (zum Beispiel über die Speicherkarte an einem anderen Computer). Schalten Sie SSH
+nach der Fehlersuche wieder aus.
+
+## Wo liegen die Dateien?
+
+| Pfad | Inhalt |
+|---|---|
+| `/etc/auszugsdruck/config.yaml` | Einstellungen (Bank, Drucker, Zeitplan, Passwort-Hash). Keine PIN. |
+| `/etc/auszugsdruck/product.env` | FinTS-Produkt-ID, vom Bau des Abbilds |
+| `/var/lib/auszugsdruck/secrets.bin` | Anmeldename, PIN und Bank-Sitzungsdaten, verschlüsselt |
+| `/var/lib/auszugsdruck/queue/` | Auszüge, die auf den Druck warten |
+| `/var/lib/auszugsdruck/druckt/` | Auszug, der gerade gedruckt wird |
+| `/var/lib/auszugsdruck/gedruckt/JJJJ-MM/` | gedruckte Auszüge, nach Monat |
+| `/var/lib/auszugsdruck/defekt/` | Dateien, die kein gültiges PDF waren (werden nicht gedruckt) |
+| `/var/lib/auszugsdruck/status/` | Statusdateien `network.json`, `sync.json`, `printer.json` |
+| `/var/lib/auszugsdruck/state.db` | Liste der schon abgerufenen Auszüge |
+| `/var/lib/auszugsdruck/auth_failed` | Merker: Bank hat die Anmeldung abgelehnt; kein weiterer Abruf, bis die TAN-Freischaltung im Assistenten klappt |
+| `/var/lib/auszugsdruck/setup-mode` | Merker: Einrichtung läuft |
+| `/opt/auszugsdruck/app/` | das Programm; `app.old` = vorherige Version |
+
+Einen Auszug noch einmal drucken: Kopieren Sie die PDF-Datei als Benutzer `auszugsdruck`
+zurück in die Warteschlange (sonst darf der Druckdienst sie nicht lesen). Der Druck startet
+von selbst.
+
+```bash
+sudo -u auszugsdruck cp /var/lib/auszugsdruck/gedruckt/2026-12/DATEI.pdf /var/lib/auszugsdruck/queue/
+```
+
+## Protokolle ansehen
+
+Die Protokolle (Logs) liegen im Systemjournal. Mit SSH auf der Box:
+
+```bash
+journalctl -u auszugsdruck-sync        # Abruf bei der Bank
+journalctl -u auszugsdruck-print       # Drucken
+journalctl -u auszugsdruck-assistant   # Assistent und Statusseite
+journalctl -u auszugsdruck-firstboot   # Start-Prüfung (Hotspot, Reset-Taste)
+systemctl list-timers 'auszugsdruck*'  # wann der nächste Abruf ist
+```
+
+PIN, TAN und Passwörter stehen nie in den Protokollen.
+
+Einen Abruf sofort starten: `sudo systemctl start auszugsdruck-sync.service`
+
+## Uhrzeit des Abrufs ändern
+
+Die Uhrzeit steht in `/etc/auszugsdruck/config.yaml` unter `sync: schedule:` im Format von
+systemd (`OnCalendar`), zum Beispiel `"*-*-* 07:00:00"`. Eine Einstellung auf der Statusseite
+gibt es dafür nicht. Mit SSH:
+
+```bash
+sudo nano /etc/auszugsdruck/config.yaml
+sudo /usr/local/lib/auszugsdruck/helper apply
+```
+
+`apply` prüft die Angabe und setzt den Zeitplan.
+
+## Update
+
+Es gibt zwei Wege. Die Box lädt nie selbst etwas aus dem Internet.
+
+1. **Neues Abbild** (einfach): Neue Version aus den GitHub Releases auf eine Speicherkarte
+   schreiben und die Box neu einrichten. Alle Einstellungen gehen dabei verloren.
+2. **`scripts/update.sh`** (für Fachleute, mit SSH): Ein Archiv oder einen Ordner mit der neuen
+   Programmversion auf die Box kopieren, dann:
+
+   ```bash
+   sudo /opt/auszugsdruck/app/scripts/update.sh /pfad/zu/app.tar.gz
+   sudo /opt/auszugsdruck/app/scripts/update.sh --rollback   # zurück zur vorigen Version
+   ```
+
+   Einstellungen und Zugangsdaten bleiben erhalten. `--rollback` stellt das Programm wieder
+   her, aber nicht eine ältere Version von python-fints.
+
+## Sicherung
+
+Eine Sicherung der Zugangsdaten auf einen anderen Raspberry Pi geht absichtlich nicht.
+Sie sind mit einem Schlüssel verschlüsselt, der fest in genau diesem Raspberry Pi 5 steckt.
+**Neuer Raspberry Pi = neue Einrichtung.** Auch eine kopierte Speicherkarte nützt in einem
+anderen Gerät nichts.
+
+Sichern lohnt sich nur für die gedruckten Auszüge (`/var/lib/auszugsdruck/gedruckt/`),
+falls Sie die PDF-Dateien aufheben möchten.

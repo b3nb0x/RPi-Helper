@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" role="img" aria-labelledby="t d">
+  <title id="t">Auszugsdruck-Box: Seniorin richtet die Box mit dem Handy ein, der Drucker druckt den Kontoauszug</title>
+  <desc id="d">Illustration im Manga-Stil: Eine freundlich lächelnde ältere Dame mit silbernem Haarknoten, runder Brille und Strickjacke sitzt am Tisch und hält ein Smartphone, auf dem ein grüner Haken und die Schaltfläche „Fertig“ zu sehen sind. Auf dem Tisch steht eine kleine grüne Platine in einem Gehäuse mit leuchtender grüner Lampe. Gepunktete Funkwellen verbinden Handy, Box und einen Drucker, aus dem ein Blatt mit der Überschrift „Kontoauszug“ kommt.</desc>
+
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="40%" r="60%">
+      <stop offset="0" stop-color="#fff9ec"/>
+      <stop offset="1" stop-color="#f6e8d0"/>
+    </radialGradient>
+    <radialGradient id="led" r="50%">
+      <stop offset="0" stop-color="#7dffa8" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#7dffa8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <g stroke="#2b2b2b" stroke-linecap="round" stroke-linejoin="round">
+
+  <!-- ===== Hintergrund ===== -->
+  <g id="background">
+    <rect width="1200" height="675" fill="url(#glow)" stroke="none"/>
+    <!-- Fenster -->
+    <rect x="520" y="48" width="270" height="270" rx="10" fill="#fffaf0" stroke-width="5"/>
+    <rect x="536" y="64" width="238" height="238" rx="4" fill="#cfe7f1" stroke-width="3"/>
+    <path d="M590 130 a22 22 0 0 1 40 -8 a18 18 0 0 1 30 10 a14 14 0 0 1 -2 28 h-62 a15 15 0 0 1 -6 -30z" fill="#fff" stroke="none" opacity=".9"/>
+    <path d="M690 220 a14 14 0 0 1 26 -4 a12 12 0 0 1 18 14 h-44 z" fill="#fff" stroke="none" opacity=".8"/>
+    <path d="M655 64 V302 M536 183 H774" fill="none" stroke-width="5" stroke="#fffaf0"/>
+    <path d="M655 64 V302 M536 183 H774" fill="none" stroke-width="2"/>
+    <rect x="508" y="316" width="294" height="16" rx="6" fill="#f1dcbc" stroke-width="4"/>
+  </g>
+
+  <!-- ===== Dame (Körper hinter dem Tisch) ===== -->
+  <g id="woman">
+    <!-- Haare hinten + Knoten -->
+    <circle cx="322" cy="100" r="36" fill="#e4e7ee" stroke-width="4"/>
+    <path d="M300 98 C304 78 340 74 344 98 C346 112 326 118 318 106" fill="none" stroke="#9fa7b5" stroke-width="3"/>
+    <path d="M248 215 C236 150 270 112 322 112 C374 112 408 150 396 215 C392 232 386 240 380 240 L264 240 C258 240 250 232 248 215 Z" fill="#e4e7ee" stroke-width="4"/>
+    <ellipse cx="322" cy="130" rx="24" ry="7" fill="#a98bc4" stroke-width="3"/>
+
+    <!-- Hals -->
+    <path d="M304 270 V310 H340 V270 Z" fill="#f6d3bc" stroke-width="3.5"/>
+    <path d="M304 282 Q322 300 340 282 V294 Q322 308 304 294 Z" fill="#e8b399" stroke="none"/>
+
+    <!-- Oberkörper: Strickjacke + Bluse -->
+    <path d="M246 336 C262 312 292 304 322 304 C352 304 382 312 398 336 C420 370 430 430 434 500 H210 C214 430 224 370 246 336 Z" fill="#cf7a5c" stroke-width="4"/>
+    <path d="M380 330 C404 360 418 420 422 500 H434 C430 430 420 370 398 336 Z" fill="#b5634a" stroke="none"/>
+    <path d="M300 305 L322 356 L344 305 Z" fill="#fff4e4" stroke-width="3"/>
+    <path d="M302 305 L294 324 L318 334 Z M342 305 L350 324 L326 334 Z" fill="#fffaf2" stroke-width="3"/>
+    <path d="M298 306 L322 362 L346 306 M322 362 V500" fill="none" stroke-width="3"/>
+    <path d="M254 360 q8 6 0 12 M262 400 q8 6 0 12 M250 440 q8 6 0 12" fill="none" stroke="#a9563f" stroke-width="2"/>
+
+    <!-- Kopf -->
+    <ellipse cx="263" cy="228" rx="9" ry="14" fill="#f6d3bc" stroke-width="3.5"/>
+    <ellipse cx="381" cy="228" rx="9" ry="14" fill="#f6d3bc" stroke-width="3.5"/>
+    <path d="M264 200 C264 252 292 284 322 286 C352 284 380 252 380 200 C380 150 264 150 264 200 Z" fill="#f6d3bc" stroke-width="4"/>
+    <path d="M366 214 C370 246 352 274 330 282 C356 278 376 250 378 214 Z" fill="#edc0a6" stroke="none"/>
+    <!-- Ponyschatten -->
+    <path d="M268 204 C280 196 300 194 316 190 C332 196 352 190 376 206 L378 196 C350 180 300 180 266 196 Z" fill="#e8b399" stroke="none"/>
+    <!-- Pony / vordere Haare -->
+    <path d="M262 214 C254 160 284 128 322 128 C362 128 392 158 384 214 C376 192 364 178 350 172 C344 184 330 188 316 182 C300 188 282 192 272 188 C266 196 264 204 262 214 Z" fill="#e4e7ee" stroke-width="4"/>
+    <path d="M286 150 C300 140 318 138 334 140 C318 146 302 152 292 160 Z" fill="#fff" stroke="none"/>
+    <path d="M350 172 C356 160 360 150 358 138 M316 182 C326 168 332 156 332 146 M272 188 C276 176 284 164 294 156" fill="none" stroke="#9fa7b5" stroke-width="2.5"/>
+    <path d="M384 214 C386 190 378 168 362 150 C380 160 392 186 386 214 Z" fill="#b8bfcc" stroke="none"/>
+
+    <!-- Augenbrauen -->
+    <path d="M282 192 Q295 187 308 191 M336 191 Q349 187 362 192" fill="none" stroke="#8d95a3" stroke-width="3"/>
+    <!-- Augen -->
+    <g id="eyes">
+      <ellipse cx="296" cy="220" rx="13" ry="15" fill="#fff" stroke="none"/>
+      <ellipse cx="297" cy="222" rx="10" ry="12.5" fill="#7a4e33" stroke="none"/>
+      <ellipse cx="297" cy="224" rx="5" ry="7" fill="#3a2418" stroke="none"/>
+      <circle cx="292.5" cy="216.5" r="4" fill="#fff" stroke="none"/>
+      <circle cx="301.5" cy="228" r="2" fill="#fff" stroke="none"/>
+      <path d="M281 214 Q295 200 312 211 M281 214 l-5 -3" fill="none" stroke-width="4"/>
+      <path d="M287 235 Q297 238 306 234" fill="none" stroke-width="2"/>
+      <ellipse cx="348" cy="220" rx="13" ry="15" fill="#fff" stroke="none"/>
+      <ellipse cx="347" cy="222" rx="10" ry="12.5" fill="#7a4e33" stroke="none"/>
+      <ellipse cx="347" cy="224" rx="5" ry="7" fill="#3a2418" stroke="none"/>
+      <circle cx="342.5" cy="216.5" r="4" fill="#fff" stroke="none"/>
+      <circle cx="351.5" cy="228" r="2" fill="#fff" stroke="none"/>
+      <path d="M332 211 Q349 200 363 214 M363 214 l5 -3" fill="none" stroke-width="4"/>
+      <path d="M338 234 Q347 238 357 235" fill="none" stroke-width="2"/>
+    </g>
+    <!-- Lachfältchen -->
+    <path d="M272 224 l-6 2 M273 230 l-5 4 M372 224 l6 2 M371 230 l5 4" fill="none" stroke="#c98f76" stroke-width="2"/>
+    <!-- Brille -->
+    <g id="glasses" fill="none" stroke="#8a5a3a" stroke-width="3.5">
+      <circle cx="296" cy="222" r="23" fill="#fff" fill-opacity=".12"/>
+      <circle cx="348" cy="222" r="23" fill="#fff" fill-opacity=".12"/>
+      <path d="M319 219 Q322 214 325 219 M273 218 L265 216 M371 218 L379 216"/>
+      <path d="M282 208 l8 -4 M334 208 l8 -4" stroke="#fff" stroke-width="3"/>
+    </g>
+    <!-- Wangen, Nase, Mund -->
+    <ellipse cx="279" cy="250" rx="12" ry="6" fill="#f29b93" opacity=".55" stroke="none"/>
+    <ellipse cx="365" cy="250" rx="12" ry="6" fill="#f29b93" opacity=".55" stroke="none"/>
+    <path d="M273 252 l4 -5 M279 252 l4 -5 M285 252 l4 -5 M359 252 l4 -5 M365 252 l4 -5 M371 252 l4 -5" fill="none" stroke="#e07f78" stroke-width="1.8"/>
+    <path d="M323 238 Q327 246 320 248" fill="none" stroke="#b9826a" stroke-width="2.5"/>
+    <path d="M305 258 Q322 276 339 258 Q322 264 305 258 Z" fill="#b84a46" stroke-width="2.8"/>
+    <path d="M314 266 Q322 262 330 266 Q322 272 314 266 Z" fill="#ee8a86" stroke="none"/>
+  </g>
+
+  <!-- ===== Tisch ===== -->
+  <g id="table">
+    <path d="M0 470 H1200 V600 H0 Z" fill="#e6b47e" stroke-width="4"/>
+    <path d="M0 600 H1200 V675 H0 Z" fill="#c98d57" stroke-width="4"/>
+    <path d="M40 500 H300 M700 590 H980 M1000 500 H1160" fill="none" stroke="#d6a06b" stroke-width="3"/>
+    <ellipse cx="695" cy="566" rx="105" ry="10" fill="#c99561" stroke="none" opacity=".7"/>
+    <ellipse cx="995" cy="576" rx="160" ry="12" fill="#c99561" stroke="none" opacity=".7"/>
+  </g>
+
+  <!-- Pflanze -->
+    <g id="plant" transform="translate(0 50)">
+      <path d="M108 440 C80 400 60 380 50 340 C80 350 100 380 110 430" fill="#7fbf7a" stroke-width="3"/>
+      <path d="M112 440 C110 390 118 350 140 316 C150 350 140 400 118 440" fill="#94cc86" stroke-width="3"/>
+      <path d="M116 446 C140 410 168 396 196 392 C186 420 160 440 120 448" fill="#6fb36c" stroke-width="3"/>
+      <path d="M104 446 C84 430 60 426 40 430 C56 448 80 452 104 450" fill="#86c47c" stroke-width="3"/>
+      <path d="M72 446 H150 L140 520 H82 Z" fill="#d98a5f" stroke-width="4"/>
+      <path d="M68 440 H154 V458 H68 Z" fill="#e59d73" stroke-width="4"/>
+    </g>
+
+  <!-- ===== Arme der Dame (auf dem Tisch) ===== -->
+  <g id="arms" fill="none">
+    <path d="M264 362 Q212 432 246 472 Q300 500 386 498" stroke-width="50"/>
+    <path d="M264 362 Q212 432 246 472 Q300 500 386 498" stroke="#cf7a5c" stroke-width="43"/>
+    <path d="M382 362 C430 384 452 430 448 458 L476 414" stroke-width="50"/>
+    <path d="M382 362 C430 384 452 430 448 458 L476 414" stroke="#cf7a5c" stroke-width="43"/>
+    <ellipse cx="268" cy="358" rx="16" ry="22" fill="#cf7a5c" stroke="none"/>
+    <ellipse cx="380" cy="358" rx="16" ry="22" fill="#cf7a5c" stroke="none"/>
+    <path d="M410 372 C434 396 446 430 444 452" stroke="#b5634a" stroke-width="10"/>
+    <path d="M232 420 q10 4 18 -2 M262 474 q6 8 16 8" stroke="#a9563f" stroke-width="2.5"/>
+  </g>
+
+  <!-- ===== Smartphone ===== -->
+  <g id="phone" transform="rotate(-6 425 405)">
+    <rect x="360" y="295" width="130" height="220" rx="18" fill="#2b2b2b" stroke-width="4"/>
+    <rect x="369" y="310" width="112" height="190" rx="8" fill="#f4fbf4" stroke="none"/>
+    <rect x="410" y="301" width="30" height="4" rx="2" fill="#555" stroke="none"/>
+    <circle cx="425" cy="370" r="34" fill="#43b05c" stroke="#2e7d32" stroke-width="3"/>
+    <path d="M408 371 L420 384 L443 357" fill="none" stroke="#fff" stroke-width="8"/>
+    <rect x="378" y="428" width="94" height="42" rx="12" fill="#2e7d32" stroke="none"/>
+    <text x="425" y="457" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="bold" fill="#fff" stroke="none">Fertig</text>
+  </g>
+
+  <!-- ===== Hände ===== -->
+  <g id="hands" fill="#f6d3bc" stroke-width="3.5">
+    <!-- rechte Hand (Bildseite rechts) greift die Handykante -->
+    <path d="M488 372 C506 372 518 392 516 418 C514 440 500 452 486 446 C481 430 481 392 488 372 Z"/>
+    <ellipse cx="485" cy="386" rx="10" ry="7.5" transform="rotate(-6 485 386)"/>
+    <ellipse cx="486" cy="402" rx="10" ry="7.5" transform="rotate(-6 486 402)"/>
+    <ellipse cx="488" cy="418" rx="9" ry="7" transform="rotate(-6 488 418)"/>
+    <path d="M515 400 q-7 3 -12 0 M514 420 q-7 3 -12 0" fill="none" stroke-width="2.2"/>
+    <!-- linke Hand stützt das Handy unten -->
+    <path d="M370 502 C372 488 420 484 434 496 C440 512 422 526 398 526 C380 526 368 516 370 502 Z"/>
+    <path d="M386 496 C383 482 396 476 403 484 C406 492 401 500 392 501 Z"/>
+    <path d="M410 524 q2 -7 -1 -11 M424 518 q2 -7 -1 -11" fill="none" stroke-width="2.2"/>
+  </g>
+
+  <!-- ===== Box (Mini-Computer) ===== -->
+  <g id="box">
+    <!-- Seite + Front des Gehäuses -->
+    <path d="M790 478 L750 520 V562 L790 520 Z" fill="#b9c7cf" stroke-width="4"/>
+    <rect x="600" y="520" width="150" height="42" fill="#dde6eb" stroke-width="4"/>
+    <rect x="660" y="532" width="22" height="14" rx="2" fill="#7c8a93" stroke-width="2"/>
+    <rect x="692" y="532" width="34" height="18" rx="2" fill="#7c8a93" stroke-width="2"/>
+    <circle cx="624" cy="541" r="18" fill="url(#led)" stroke="none"/>
+    <circle cx="624" cy="541" r="6" fill="#3ddc6e" stroke-width="2.5"/>
+    <!-- Deckfläche: Platine in Draufsicht, schräg projiziert -->
+    <g transform="translate(640 478) matrix(1 0 -0.4 0.42 0 0)">
+      <rect x="0" y="0" width="150" height="100" rx="6" fill="#dde6eb" stroke-width="4" vector-effect="non-scaling-stroke"/>
+      <rect x="8" y="8" width="134" height="84" rx="4" fill="#2f9e5b" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+      <path d="M22 18 H128 M22 28 H128" fill="none" stroke="#e1b43a" stroke-width="6" stroke-linecap="butt" stroke-dasharray="3 2.4"/>
+      <rect x="40" y="44" width="38" height="34" rx="2" fill="#2b2b2b" stroke="none"/>
+      <rect x="88" y="50" width="20" height="16" rx="2" fill="#3a3a3a" stroke="none"/>
+      <rect x="116" y="44" width="22" height="40" rx="2" fill="#b0bcc4" stroke="none"/>
+      <path d="M16 50 H34 M16 62 H34 M16 74 H34 M80 76 H108" fill="none" stroke="#7ad19b" stroke-width="2" vector-effect="non-scaling-stroke"/>
+      <circle cx="24" cy="86" r="4" fill="#3ddc6e" stroke="none"/>
+    </g>
+    <path d="M640 478 H790 L750 520 H600 Z" fill="#fff" fill-opacity=".18" stroke-width="4"/>
+  </g>
+
+  <!-- ===== Drucker ===== -->
+  <g id="printer">
+    <!-- Blatt kommt oben heraus -->
+    <g id="sheet">
+      <rect x="902" y="200" width="160" height="220" rx="3" fill="#fff" stroke-width="4"/>
+      <text x="982" y="236" text-anchor="middle" font-family="sans-serif" font-size="21" font-weight="bold" fill="#2b2b2b" stroke="none">Kontoauszug</text>
+      <path d="M918 250 H1046" fill="none" stroke="#2b2b2b" stroke-width="2.5"/>
+      <path d="M918 272 H990 M918 294 H1000 M918 316 H980 M918 338 H996 M918 360 H986 M918 382 H1000" fill="none" stroke="#b5b5b5" stroke-width="6"/>
+      <path d="M1022 272 H1046 M1018 294 H1046 M1026 316 H1046 M1020 338 H1046 M1024 360 H1046 M1016 382 H1046" fill="none" stroke="#9a9a9a" stroke-width="6"/>
+      <path d="M884 230 h-14 M886 260 h-22 M884 290 h-14" fill="none" stroke="#b79a7a" stroke-width="3"/>
+    </g>
+    <path d="M876 400 H1088 L1112 434 H852 Z" fill="#dfe4e8" stroke-width="4"/>
+    <rect x="890" y="404" width="184" height="12" rx="4" fill="#2b2b2b" stroke="none"/>
+    <rect x="850" y="432" width="264" height="134" rx="18" fill="#eef1f3" stroke-width="4"/>
+    <path d="M1096 444 Q1104 500 1096 556" fill="none" stroke="#cfd6db" stroke-width="8"/>
+    <rect x="880" y="490" width="170" height="14" rx="5" fill="#3b3b3b" stroke-width="3"/>
+    <rect x="896" y="536" width="140" height="22" rx="4" fill="#d5dce1" stroke-width="3"/>
+    <rect x="1062" y="452" width="34" height="18" rx="3" fill="#9fd9b0" stroke-width="2.5"/>
+    <circle cx="1070" cy="490" r="7" fill="#43b05c" stroke-width="2.5"/>
+    <circle cx="1090" cy="490" r="7" fill="#f2f2f2" stroke-width="2.5"/>
+  </g>
+
+  <!-- ===== Funkwellen ===== -->
+  <g id="waves" fill="none" stroke="#3a9d6a" stroke-width="5" stroke-dasharray="1 13">
+    <path d="M520 360 Q600 340 640 466"/>
+    <path d="M800 470 Q826 400 870 392"/>
+    <!-- WLAN-Symbol über der Box -->
+    <g stroke-dasharray="none" stroke-width="5">
+      <path d="M696 440 a14 14 0 0 1 22 0"/>
+      <path d="M686 430 a28 28 0 0 1 42 0"/>
+      <path d="M676 420 a42 42 0 0 1 62 0"/>
+      <circle cx="707" cy="450" r="3" fill="#3a9d6a"/>
+    </g>
+    <!-- kleine Funkbögen am Handy -->
+    <path d="M506 312 q14 6 18 22 M512 296 q22 10 28 36" stroke-dasharray="none" stroke-width="4"/>
+  </g>
+
+  </g>
+</svg>
