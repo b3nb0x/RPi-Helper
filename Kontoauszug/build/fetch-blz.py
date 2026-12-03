@@ -5,7 +5,9 @@ Sources (PLAN.md 3a), both fetched at build time and never committed:
   * Deutsche Bundesbank "Bankleitzahlendatei" (fixed-width TXT, ISO-8859-1): names and BICs.
     The download URL carries a per-release hash, so by default the public download page is
     read and its "blz-aktuell-txt-data.txt" link followed. A direct .txt URL also works.
-  * hbci4java blz.properties (LGPL): the FinTS PIN/TAN URLs.
+  * hbci4java blz.properties (LGPL): the FinTS PIN/TAN URLs, pinned to a commit and checked
+    against HBCI_SHA256 (the URLs decide where the PIN goes). To update: bump HBCI_COMMIT to
+    a reviewed commit and set HBCI_SHA256 to `sha256sum blz.properties` of that commit.
 
   fetch-blz.py [--bundesbank URL] [--hbci URL] [--out PATH]
   env: BLZ_BUNDESBANK_URL, BLZ_HBCI_URL override the defaults.
@@ -14,7 +16,9 @@ Sources (PLAN.md 3a), both fetched at build time and never committed:
 
 import argparse
 import csv
+import hashlib
 import io
+import ipaddress
 import os
 import re
 import sys
@@ -24,8 +28,10 @@ from pathlib import Path
 
 BUNDESBANK_PAGE = ("https://www.bundesbank.de/de/aufgaben/unbarer-zahlungsverkehr/serviceangebot/"
                    "bankleitzahlen/download-bankleitzahlen-602592")
-HBCI_URL = ("https://raw.githubusercontent.com/hbci4j/hbci4java/master/src/main/resources/"
-            "blz.properties")
+HBCI_COMMIT = "9eddd2cb8554313124a6f7cd46cfdec4c55583a3"  # master on 2026-12-03
+HBCI_URL = (f"https://raw.githubusercontent.com/hbci4j/hbci4java/{HBCI_COMMIT}/src/main/"
+            "resources/blz.properties")
+HBCI_SHA256 = "7282b742869043f36744d3cdc5afd027c8490e48ee041d84625df2c6f4c302e2"
 OUT = Path(__file__).resolve().parent.parent / "assistant" / "data" / "blz.csv"
 MIN_BANKS = 1000  # the real file has ~3500 head offices; fewer means a broken download
 _BLZ = re.compile(r"\d{8}")
@@ -36,7 +42,24 @@ def clean_name(s):
 
 
 def valid_url(url):
-    return url.startswith("https://") and len(url) > 8 and not re.search(r"[\s;]", url)
+    """Same rules as common.config.validate_fints_url (stdlib only, so duplicated; a test
+    keeps both in step), plus no ";" because it is the CSV delimiter."""
+    if not url.isascii() or re.search(r"[\s;\x00-\x1f\x7f?#]", url):
+        return False
+    try:
+        u = urllib.parse.urlsplit(url)
+        host, port = u.hostname, u.port
+    except ValueError:
+        return False
+    if u.scheme != "https" or not host or "@" in u.netloc or port not in (None, 443):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    return not (host == "localhost" or host.endswith((".local", ".localhost"))
+                or "." not in host.strip("."))
 
 
 def parse_bundesbank(text):
@@ -103,12 +126,15 @@ def find_txt_link(html, base):
     return urllib.parse.urljoin(base, m.group(1))
 
 
-def fetch(url, encoding):
+def fetch(url, encoding, sha256=None):
     if not url.startswith("https://"):
         raise SystemExit("fetch-blz: only https URLs: " + url)
     req = urllib.request.Request(url, headers={"User-Agent": "auszugsdruck-build"})
     with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read().decode(encoding)
+        data = r.read()
+    if sha256 and hashlib.sha256(data).hexdigest() != sha256:
+        raise SystemExit("fetch-blz: sha256 mismatch for " + url)
+    return data.decode(encoding)
 
 
 def main(argv=None):
@@ -124,7 +150,9 @@ def main(argv=None):
     banks = parse_bundesbank(fetch(url, "iso-8859-1"))
     if len(banks) < MIN_BANKS:
         raise SystemExit(f"fetch-blz: only {len(banks)} banks in {url}, refusing")
-    rows = merge(banks, parse_hbci(fetch(a.hbci, "utf-8")))
+    # the pinned default is hash-checked; an explicit --hbci (local mirror) is the caller's call
+    hbci = fetch(a.hbci, "utf-8", HBCI_SHA256 if a.hbci == HBCI_URL else None)
+    rows = merge(banks, parse_hbci(hbci))
 
     a.out.parent.mkdir(parents=True, exist_ok=True)
     tmp = a.out.with_suffix(".tmp")

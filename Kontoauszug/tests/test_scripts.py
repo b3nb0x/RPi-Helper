@@ -3,6 +3,7 @@
 import configparser
 import importlib.util
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -64,9 +65,9 @@ def helper(tmp_path):
         "AUSZUGSDRUCK_PYTHON": sys.executable,
     }
 
-    def run(*args, stdin="", **extra):
+    def run(*args, stdin="", timeout=None, **extra):
         r = subprocess.run([str(SCRIPTS / "helper"), *args], input=stdin, text=True,
-                           capture_output=True, env={**env, **extra})
+                           capture_output=True, env={**env, **extra}, timeout=timeout)
         r.log = log.read_text()
         return r
 
@@ -183,10 +184,21 @@ def test_apply_rejects_invalid_config(helper, tmp_path):
     assert "Traceback" not in r.stderr and "ExecStart" not in r.stderr
 
 
-def test_setup_mode(helper, tmp_path):
+def test_setup_mode_sets_flag_only(helper, tmp_path):
+    """Admin re-setup runs in the LAN: no hotspot (that is for no config / the button)."""
     r = helper("setup-mode")
-    assert r.returncode == 0
-    assert (tmp_path / "var/lib/auszugsdruck/setup-mode").read_text() == "admin\n"
+    assert r.returncode == 0, r.stderr
+    flag = tmp_path / "var/lib/auszugsdruck/setup-mode"
+    assert flag.read_text() == "admin\n"
+    assert stat.S_IMODE(flag.stat().st_mode) == 0o644  # the assistant must read it
+    assert "nmcli" not in r.log
+    assert not (tmp_path / "run/auszugsdruck/hotspot-active").exists()
+    assert not list((tmp_path / "var/lib").glob(".auszugsdruck-setup-mode.*"))
+
+
+def test_hotspot_on_off(helper, tmp_path):
+    r = helper("hotspot-on")
+    assert r.returncode == 0, r.stderr
     assert "nmcli connection add type wifi" in r.log
     marker = tmp_path / "run/auszugsdruck/hotspot-active"
     assert stat.S_IMODE(marker.stat().st_mode) == 0o644
@@ -206,6 +218,44 @@ def test_setup_mode_does_not_follow_symlink(helper, tmp_path):
     assert (state / "setup-mode").read_text() == "admin\n"
 
 
+def test_setup_mode_does_not_write_through_symlink_to_fifo(helper, tmp_path):
+    """A FIFO behind a planted symlink: noclobber would follow it and block (or, for a
+    device node, write into it). The flag must replace the symlink instead."""
+    state = tmp_path / "var/lib/auszugsdruck"
+    state.mkdir(parents=True)
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    (state / "setup-mode").symlink_to(fifo)
+    try:
+        r = helper("setup-mode", timeout=10)
+    except subprocess.TimeoutExpired:
+        pytest.fail("helper blocked on the FIFO behind the symlink")
+    assert r.returncode == 0, r.stderr
+    assert stat.S_ISFIFO(fifo.stat().st_mode)
+    assert not (state / "setup-mode").is_symlink()
+    assert (state / "setup-mode").read_text() == "admin\n"
+
+
+def test_no_noclobber_writes_left():
+    """set -C follows symlinks: root writes into the user's state dir use mktemp + mv -T."""
+    for f in ("helper", "firstboot.sh"):
+        text = (SCRIPTS / f).read_text()
+        assert "set -C" not in text, f
+        assert 'mv -fT "$tmp" "$STATE/setup-mode"' in text, f
+
+
+def test_firstboot_flow():
+    text = (SCRIPTS / "firstboot.sh").read_text()
+    # button check lives in its own early unit; firstboot only reads the flag
+    assert text.count("reset-button.py") == 1 and "--reset-button" in text
+    assert "set_flag button" in text
+    # derived key on tmpfs for the service user; the OTP itself never leaves root
+    assert '"$RUN_DIR/device.key"' in text and "chgrp auszugsdruck" in text
+    assert "auszugsdruck secrets v1" in text and "hmac" in text
+    # connectivity fallback when NM has no check URI
+    assert "ip route show default" in text and "getent hosts" in text
+
+
 UNITS = {
     "auszugsdruck-sync.service": {"Service": ["ExecStart", "EnvironmentFile", "User",
                                               "SuccessExitStatus", "ProtectSystem",
@@ -216,7 +266,9 @@ UNITS = {
     "auszugsdruck-print-retry.timer": {"Timer": ["OnUnitActiveSec", "Unit"]},
     "auszugsdruck-assistant.service": {"Service": ["ExecStart", "AmbientCapabilities",
                                                    "EnvironmentFile"]},
-    "auszugsdruck-firstboot.service": {"Unit": ["Before"], "Service": ["ExecStart"]},
+    "auszugsdruck-firstboot.service": {"Unit": ["Before"], "Service": ["ExecStart",
+                                                                     "RemainAfterExit"]},
+    "auszugsdruck-reset-button.service": {"Unit": ["After", "Before"], "Service": ["ExecStart"]},
 }
 
 
@@ -230,6 +282,101 @@ def test_units_parse(name):
             assert p.get(section, k), (name, section, k)
     if p.has_option("Service", "User"):
         assert p.get("Service", "User") == "auszugsdruck"
+    if p.has_option("Service", "EnvironmentFile"):
+        # root-owned; /etc/auszugsdruck is writable by the service user
+        assert p.get("Service", "EnvironmentFile") == "-/etc/default/auszugsdruck"
+
+
+def _unit(name):
+    p = configparser.ConfigParser(strict=False, interpolation=None)
+    p.optionxform = str
+    p.read(SCRIPTS / "systemd" / name)
+    return p
+
+
+def test_unit_ordering():
+    sync = _unit("auszugsdruck-sync.service")
+    assert "auszugsdruck-firstboot.service" in sync.get("Unit", "After").split()
+    assert "auszugsdruck-firstboot.service" in sync.get("Unit", "Wants").split()
+    fb = _unit("auszugsdruck-firstboot.service")
+    assert "auszugsdruck-sync.service" in fb.get("Unit", "Before").split()
+    assert fb.get("Service", "RemainAfterExit") == "yes"  # Wants= must not re-run it
+    rb = _unit("auszugsdruck-reset-button.service")
+    assert rb.get("Unit", "After") == "local-fs.target"
+    assert set(rb.get("Unit", "Before").split()) == {"NetworkManager.service",
+                                                     "auszugsdruck-firstboot.service"}
+    assert rb.get("Service", "ExecStart").endswith("firstboot.sh --reset-button")
+
+
+INSTALL = (SCRIPTS / "install.sh").read_text()
+
+
+def test_install_sh_hardening():
+    assert 'usermod -aG lpadmin "$USER_NAME"' in INSTALL and "lpadmin video" not in INSTALL
+    assert 'gpasswd -d "$USER_NAME" video' in INSTALL
+    assert "--no-deps" in INSTALL and "--require-hashes -r" in INSTALL
+    assert "requirements-pi.lock" in INSTALL and "rm -rf /root/.cache/pip" in INSTALL
+    assert "auszugsdruck-reset-button.service" in INSTALL
+    assert 'Unattended-Upgrade::Automatic-Reboot "false"' in INSTALL
+    assert 'APT::Periodic::Unattended-Upgrade "1"' in INSTALL
+    # subdirectories of the user's state dir are created as the user, not root
+    assert re.search(r"runuser -u \"\$USER_NAME\" -- install -d .*queue", INSTALL)
+
+
+def test_tmpfiles_retention():
+    lines = [line for line in (SCRIPTS / "tmpfiles-auszugsdruck.conf").read_text().splitlines()
+             if line and not line.startswith("#")]
+    assert lines == ["e /var/lib/auszugsdruck/gedruckt - - - 90d"]
+    assert ('"$APP/scripts/tmpfiles-auszugsdruck.conf" /usr/lib/tmpfiles.d/auszugsdruck.conf'
+            in INSTALL)
+
+
+def _lock():
+    """{name: (version, [hashes])} from requirements-pi.lock."""
+    text = (REPO / "requirements-pi.lock").read_text().replace("\\\n", " ")
+    out = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.fullmatch(r"([A-Za-z0-9_.-]+)==(\S+)((?:\s+--hash=sha256:[0-9a-f]{64})+)", line)
+        assert m, line
+        out[canon(m[1])] = (m[2], re.findall(r"[0-9a-f]{64}", m[3]))
+    return out
+
+
+def canon(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+# PyPI name -> Debian package (Trixie) for what the lock does not carry
+DEBIAN = {"bleach": "python3-bleach", "mt-940": "python3-mt-940",
+          "requests": "python3-requests", "enum-tools": "python3-enum-tools",
+          "xmlschema": "python3-xmlschema", "text-unidecode": "python3-text-unidecode"}
+
+
+def test_lock_covers_fints_requirements():
+    from importlib.metadata import PackageNotFoundError, requires
+
+    from packaging.requirements import Requirement
+
+    lock = _lock()
+    packages = set(re.search(r"PACKAGES=\((.*?)\)", INSTALL, re.S)[1].split())
+    pin = re.search(r"fints==([0-9.]+)", (REPO / "pyproject.toml").read_text())[1]
+    assert lock["fints"][0] == pin  # pyproject and lock agree
+    for dist in lock:
+        try:
+            reqs = requires(dist) or []
+        except PackageNotFoundError:
+            continue  # not in this venv (lxml on some hosts): checked via fints' requirements
+        for r in map(Requirement, reqs):
+            if r.marker and not r.marker.evaluate({"extra": ""}):
+                continue  # extras / other platforms
+            name = canon(r.name)
+            if name in lock:
+                assert r.specifier.contains(lock[name][0]), (dist, str(r))
+            else:
+                assert DEBIAN.get(name) in packages, (dist, str(r))
 
 
 def test_units_cover_systemd_dir():
@@ -263,3 +410,56 @@ def test_reset_button_hold_logic():
     assert not mod.wait_held(lambda: False, clock=clock, sleep=sleep)
     t[0] = 0.0  # pressed only after 6 s: 4 s left in the window is too short
     assert not mod.wait_held(lambda: t[0] >= 6, clock=clock, sleep=sleep)
+
+
+def _update(*args):
+    if os.geteuid() == 0:
+        pytest.skip("would run the real install.sh")
+    return subprocess.run([str(SCRIPTS / "update.sh"), *args], capture_output=True, text=True,
+                          env={"PATH": "/usr/bin:/bin", "AUSZUGSDRUCK_TEST": "1"}, timeout=30)
+
+
+def _tarball(tmp_path, symlink=False):
+    import hashlib
+    import tarfile
+
+    src = tmp_path / "src"
+    (src / "app").mkdir(parents=True)
+    (src / "app" / "pyproject.toml").write_text("[project]\n")
+    if symlink:
+        (src / "app" / "evil").symlink_to("/etc/shadow")
+    tar = tmp_path / "app.tar.gz"
+    with tarfile.open(tar, "w:gz") as t:
+        t.add(src / "app", arcname="app")
+    sums = tmp_path / "app.tar.gz.sha256"
+    sums.write_text(f"{hashlib.sha256(tar.read_bytes()).hexdigest()}  app.tar.gz\n")
+    return tar, sums
+
+
+def test_update_tarball_needs_matching_sha256(tmp_path):
+    tar, sums = _tarball(tmp_path)
+    r = _update(str(tar))  # no install.sh inside: getting that far means the checks passed
+    assert r.returncode == 1 and "contains no app" in r.stderr, r.stderr
+    sums.write_text("0" * 64 + "  app.tar.gz\n")
+    r = _update(str(tar))
+    assert r.returncode == 1 and "sha256 mismatch" in r.stderr
+    sums.unlink()
+    r = _update(str(tar))
+    assert r.returncode == 1 and ".sha256 missing" in r.stderr
+
+
+def test_update_tarball_rejects_symlinks(tmp_path):
+    tar, _ = _tarball(tmp_path, symlink=True)
+    r = _update(str(tar))
+    assert r.returncode == 1 and "symlinks" in r.stderr
+
+
+def test_update_dir_must_be_root_owned(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    r = _update(str(tmp_path))  # owned by the test user
+    assert r.returncode == 1 and "root-owned" in r.stderr
+
+
+def test_update_reloads_nftables():
+    text = (SCRIPTS / "update.sh").read_text()
+    assert "systemctl reload nftables || nft -f /etc/nftables.conf" in text

@@ -1,13 +1,15 @@
 [Unit]
-Description=Auszugsdruck: Start-Prüfung (OTP-Schlüssel, Reset-Taste, Setup-Hotspot)
+Description=Auszugsdruck: Start-Prüfung (OTP/Geräteschlüssel, Setup-Hotspot)
 After=NetworkManager.service
 Wants=NetworkManager.service
-Before=auszugsdruck-assistant.service
+Before=auszugsdruck-assistant.service auszugsdruck-sync.service
 
 [Service]
 Type=oneshot
 ExecStart=/opt/auszugsdruck/app/scripts/firstboot.sh
 TimeoutStartSec=3min
+# stays "active": sync.service Wants= it and must not re-run it (hotspot!) on every sync
+RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target

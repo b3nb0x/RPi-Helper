@@ -1,9 +1,13 @@
 """build/fetch-blz.py: parsers, merge and validation on small inline samples (no network)."""
 
 import csv
+import hashlib
 import importlib.util
 import io
+import re
 from pathlib import Path
+
+import pytest
 
 spec = importlib.util.spec_from_file_location(
     "fetch_blz", Path(__file__).resolve().parent.parent / "build" / "fetch-blz.py")
@@ -58,10 +62,53 @@ def test_parse_hbci_urls_must_be_clean_https():
     assert "kaputt" not in h
 
 
+URL_OK = ["https://fints.example/x", "https://banking-bw4.s-fints-pt-bw.de/fints30",
+          "https://fints.example:443/x", "https://Fints.Example.DE/"]
+URL_BAD = ["http://x.example", "https://", "https://a b", "ftp://x", "https://x.example/\n",
+           "https://user:pw@x.example/", "https://@x.example/", "https://192.168.1.1/",
+           "https://[::1]/", "https://localhost/", "https://box.local/", "https://intranet/",
+           "https://x.example:8443/", "https://x.example:abc/", "https://x.example/?a=1",
+           "https://x.example/#f", "https://x.example/\x7f", "https://exämple.de/",
+           "https://x.example\t/"]
+
+
 def test_valid_url():
-    assert fb.valid_url("https://fints.example/x")
-    for bad in ("http://x.example", "https://", "https://a b", "https://a;b", "ftp://x"):
+    for good in URL_OK:
+        assert fb.valid_url(good), good
+    for bad in [*URL_BAD, "https://a;b.example/"]:
         assert not fb.valid_url(bad), bad
+
+
+def test_valid_url_matches_app_rules():
+    """fetch-blz duplicates common.config.validate_fints_url (it must stay stdlib-only)."""
+    from common import config
+    if not hasattr(config, "validate_fints_url"):
+        pytest.skip("common.config.validate_fints_url not there yet")
+    for url in URL_OK + URL_BAD:
+        try:
+            config.validate_fints_url(url)
+            app_ok = True
+        except ValueError:
+            app_ok = False
+        assert fb.valid_url(url) == app_ok, url
+
+
+def test_hbci_source_is_pinned_and_hash_checked(monkeypatch):
+    assert fb.HBCI_COMMIT in fb.HBCI_URL and re.fullmatch(r"[0-9a-f]{40}", fb.HBCI_COMMIT)
+    assert re.fullmatch(r"[0-9a-f]{64}", fb.HBCI_SHA256)
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(fb.urllib.request, "urlopen", lambda *a, **k: Resp(b"tampered"))
+    with pytest.raises(SystemExit, match="sha256"):
+        fb.fetch(fb.HBCI_URL, "utf-8", fb.HBCI_SHA256)
+    good = hashlib.sha256(b"tampered").hexdigest()
+    assert fb.fetch(fb.HBCI_URL, "utf-8", good) == "tampered"
 
 
 def test_merge_and_csv_roundtrip_matches_assistant_format():

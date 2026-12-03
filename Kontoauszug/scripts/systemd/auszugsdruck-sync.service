@@ -1,15 +1,17 @@
 [Unit]
 Description=Auszugsdruck: Kontoauszüge abrufen
-After=network-online.target
-Wants=network-online.target
+# firstboot writes /run/auszugsdruck/device.key (secrets) and must run first
+After=network-online.target auszugsdruck-firstboot.service
+Wants=network-online.target auszugsdruck-firstboot.service
 
 [Service]
 Type=oneshot
 User=auszugsdruck
 Group=auszugsdruck
 WorkingDirectory=/opt/auszugsdruck/app
-# AUSZUGSDRUCK_PRODUCT_ID, written by the image build
-EnvironmentFile=-/etc/auszugsdruck/product.env
+# AUSZUGSDRUCK_PRODUCT_ID, written by the image build. Not in /etc/auszugsdruck: that
+# directory is writable by the service user, who could swap in LD_PRELOAD=... there.
+EnvironmentFile=-/etc/default/auszugsdruck
 ExecStart=/opt/auszugsdruck/venv/bin/python -m sync.run
 # exit 2 = new TAN needed: reported in the status file, not a unit failure
 SuccessExitStatus=2

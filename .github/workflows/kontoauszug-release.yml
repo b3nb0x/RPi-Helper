@@ -19,8 +19,8 @@ jobs:
   test: # same as kontoauszug-ci.yml
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: pip install -e . pytest ruff
@@ -35,10 +35,12 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: write # gh release create
+      id-token: write # build provenance attestation
+      attestations: write
     env:
       FILES: build/stage-auszugsdruck/00-auszugsdruck/files
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch BLZ directory (Bundesbank + hbci4java, not committed)
         run: python3 build/fetch-blz.py
@@ -51,7 +53,15 @@ jobs:
           # the same set install.sh copies
           cp -a common sync printer assistant scripts pyproject.toml "$FILES/app/"
           find "$FILES/app" -name __pycache__ -prune -exec rm -rf {} +
-          # optional secret; empty file = box reports "Produkt-ID fehlt". Never echoed.
+          # Release images must carry the product ID; a manual build may go without
+          # (the box then reports "Produkt-ID fehlt"). Never echoed.
+          if [ -z "$FINTS_PRODUCT_ID" ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::error::secret FINTS_PRODUCT_ID is empty, refusing to build a release"
+              exit 1
+            fi
+            echo "::warning::secret FINTS_PRODUCT_ID is empty, image without product ID"
+          fi
           (umask 077 && printf '%s' "$FINTS_PRODUCT_ID" >"$FILES/product-id")
 
       - name: Random password for the (locked) first user
@@ -69,6 +79,8 @@ jobs:
           image-name: auszugsdruck-box
           stage-list: stage0 stage1 stage2 ./Kontoauszug/build/stage-auszugsdruck
           release: trixie
+          # Branch, not a commit: this action version only fetches refs/heads|tags/<name>
+          # (no SHA). It logs the checked-out pi-gen SHA in the build output.
           pi-gen-version: arm64
           hostname: auszugsbox
           locale: de_DE.UTF-8
@@ -100,6 +112,12 @@ jobs:
           zip_name="auszugsdruck-box-${REF//\//-}.zip"
           zip -0 "$zip_name" "$name" SHA256SUMS # .xz is already compressed
           echo "path=$out/$zip_name" >>"$GITHUB_OUTPUT"
+          echo "sums=$out/SHA256SUMS" >>"$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.zip.outputs.path }}
 
       - name: Attach to GitHub Release
         if: startsWith(github.ref, 'refs/tags/kontoauszug-v')
@@ -107,15 +125,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           ZIP: ${{ steps.zip.outputs.path }}
+          SUMS: ${{ steps.zip.outputs.sums }}
         run: >
-          gh release create "$TAG" "$ZIP" --verify-tag --title "Auszugsdruck-Box $TAG"
+          gh release create "$TAG" "$ZIP" "$SUMS" --verify-tag --title "Auszugsdruck-Box $TAG"
           --notes "SD-Karten-Abbild für Raspberry Pi 5. Mit Raspberry Pi Imager
-          (ohne Anpassungen) oder balenaEtcher auf die Karte schreiben. Prüfsumme in SHA256SUMS."
+          (ohne Anpassungen) oder balenaEtcher auf die Karte schreiben. Prüfsumme in SHA256SUMS
+          (auch in der ZIP-Datei); Herkunftsnachweis: gh attestation verify <zip> -R ${{ github.repository }}."
 
       - name: Upload image (manual run)
         if: "!startsWith(github.ref, 'refs/tags/kontoauszug-v')"
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: auszugsdruck-box
-          path: ${{ steps.zip.outputs.path }}
+          path: |
+            ${{ steps.zip.outputs.path }}
+            ${{ steps.zip.outputs.sums }}
           retention-days: 7

@@ -28,11 +28,17 @@ HOME_CON=haushalt
 
 die() { echo "helper: $2" >&2; exit "$1"; }
 
-# $STATE belongs to the unprivileged user: never follow a symlink planted there
+# $STATE belongs to the unprivileged user, who could plant a symlink to a FIFO or device
+# there (noclobber follows those). So: write in root-owned /var/lib (same filesystem), then
+# rename into $STATE: rename replaces whatever entry is there and never follows it.
+# (Same pattern in firstboot.sh.)
 set_flag() { # content: who asked (admin | button), read by the assistant
+	local tmp
 	mkdir -p "$STATE" # its parent /var/lib is root-owned
-	rm -f "$STATE/setup-mode"
-	(set -C && printf '%s\n' "$1" >"$STATE/setup-mode")
+	tmp=$(mktemp "${STATE%/*}/.auszugsdruck-setup-mode.XXXXXX") # O_EXCL
+	printf '%s\n' "$1" >"$tmp"
+	chmod 0644 "$tmp"
+	mv -fT "$tmp" "$STATE/setup-mode"
 }
 
 valid_ssid() { # 1-32 bytes, no control characters, no leading "-" (UTF-8 allowed)
@@ -212,7 +218,8 @@ wifi-scan | hotspot-on | hotspot-off | apply | setup-mode | reboot)
 	hotspot-on) hotspot_on ;;
 	hotspot-off) hotspot_off ;;
 	apply) apply ;;
-	setup-mode) set_flag admin && hotspot_on ;;
+	# admin re-setup runs in the home LAN; the hotspot is only for "no config" or the button
+	setup-mode) set_flag admin ;;
 	reboot) systemctl reboot ;;
 	esac
 	;;

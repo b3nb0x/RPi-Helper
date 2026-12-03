@@ -15,6 +15,12 @@ python3-cryptography
 python3-requests
 python3-waitress
 python3-libgpiod
+python3-bleach
+python3-mt-940
+python3-enum-tools
+python3-xmlschema
+python3-text-unidecode
 sudo
 openssh-server
 rpi-eeprom
+unattended-upgrades

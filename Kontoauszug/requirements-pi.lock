@@ -1,0 +1,13 @@
+# Python packages for the box venv that Debian Trixie does not ship in a matching version.
+# Installed by scripts/install.sh with: pip install --no-deps --require-hashes -r <this file>
+# Everything else fints needs comes from Debian (install.sh PACKAGES); tests/test_scripts.py
+# checks that every requirement of fints and of the packages below is covered.
+# Hashes from https://pypi.org/pypi/<name>/<version>/json. lxml has C code: the hashes are
+# the cp313 aarch64 wheels (Trixie: Python 3.13, arm64).
+fints==5.0.1 \
+    --hash=sha256:e48921b56c8fd674d51011e8859c756a030d4a636d6bc05f95e8a97d07188bd6
+sepaxml==2.7.0 \
+    --hash=sha256:6644f695c66c2bf8f49065d4d7b0814da42140d03292131ec08e09798ad07b5d
+lxml==6.2.1 \
+    --hash=sha256:de96dab65e791fbd271c937ef5d007dc8993e9c777d693a23bbefc803514ca84 \
+    --hash=sha256:733a303e951317f7219a790ee840b5dc944113ebc099712fb4ca8a1205c66c08

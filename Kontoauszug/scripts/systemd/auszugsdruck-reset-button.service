@@ -1,0 +1,13 @@
+[Unit]
+Description=Auszugsdruck: Reset-Taste prüfen (10 s, früh beim Start)
+# early: the 10 s window must not wait for NetworkManager or cloud services
+After=local-fs.target
+Before=NetworkManager.service auszugsdruck-firstboot.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/auszugsdruck/app/scripts/firstboot.sh --reset-button
+TimeoutStartSec=1min
+
+[Install]
+WantedBy=multi-user.target

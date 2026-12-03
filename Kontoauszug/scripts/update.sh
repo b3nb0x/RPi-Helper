@@ -6,7 +6,8 @@
 set -euo pipefail
 
 APP=/opt/auszugsdruck/app
-[[ $EUID -eq 0 ]] || { echo "update.sh: run as root" >&2; exit 1; }
+# AUSZUGSDRUCK_TEST: tests run the source checks unprivileged (install.sh refuses non-root)
+[[ $EUID -eq 0 || -n ${AUSZUGSDRUCK_TEST:-} ]] || { echo "update.sh: run as root" >&2; exit 1; }
 [[ $# -eq 1 ]] || { echo "usage: update.sh <app.tar.gz | dir> | --rollback" >&2; exit 64; }
 
 restart() {
@@ -22,19 +23,48 @@ if [[ $1 == --rollback ]]; then
 	exit 0
 fi
 
+die() { echo "update.sh: $*" >&2; exit 1; }
+
 src=$1
 if [[ -f $src ]]; then
+	# "<tarball>.sha256" as written by: sha256sum app.tar.gz >app.tar.gz.sha256
+	[[ -f $src.sha256 ]] || die "$src.sha256 missing"
+	read -r want _ <"$src.sha256" || true
+	[[ ${want:-} =~ ^[0-9a-f]{64}$ ]] || die "$src.sha256 is not a sha256 sum"
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT
-	tar -xzf "$src" -C "$tmp" --no-same-owner
+	cp -- "$src" "$tmp/app.tar.gz" # check and extract the same bytes
+	[[ $(sha256sum "$tmp/app.tar.gz") == "$want "* ]] || die "$src: sha256 mismatch"
+	mkdir "$tmp/x"
+	tar -xzf "$tmp/app.tar.gz" -C "$tmp/x" --no-same-owner
 	# accept both a flat tarball and one with a top-level folder
-	src=$(dirname "$(find "$tmp" -maxdepth 2 -name pyproject.toml -print -quit)")
+	src=$(find "$tmp/x" -maxdepth 2 -name pyproject.toml -print -quit)
+	[[ -n $src ]] || die "$1 contains no app"
+	src=${src%/*}
+else
+	# install.sh runs as root from here: nobody else may be able to change it meanwhile
+	[[ -d $src ]] || die "$src: no such file or directory"
+	src=$(cd "$src" && pwd -P)
+	[[ -z $(find "$src" \( ! -user 0 -o \( -perm /022 ! -type l \) \) -print -quit) ]] ||
+		die "$src: everything must be root-owned and not group/other-writable"
+	d=$src
+	while [[ $d != / ]]; do # the parents too: a writable parent allows swapping $src
+		d=${d%/*}
+		d=${d:-/}
+		[[ -n $(find "$d" -maxdepth 0 -user 0 \( ! -perm /022 -o -perm -1000 \)) ]] ||
+			die "$d: must be root-owned and not group/other-writable"
+	done
 fi
-[[ -x $src/scripts/install.sh ]] || { echo "update.sh: $1 contains no app" >&2; exit 1; }
+[[ -z $(find "$src" -type l -print -quit) ]] || die "$1 contains symlinks"
+[[ -x $src/scripts/install.sh ]] || die "$1 contains no app"
 
-# The new version's installer copies the app, pip-installs the fints pin, swaps the app
-# in and keeps the previous one as app.old. Note: the venv is shared, so --rollback
-# restores the code but not an older fints pin.
+# The new version's installer copies the app, pip-installs requirements-pi.lock, swaps the
+# app in and keeps the previous one as app.old. Note: the venv is shared, so --rollback
+# restores the code but not older locked packages.
 AUSZUGSDRUCK_NO_APT=1 "$src/scripts/install.sh" "$src"
 restart
+# install.sh wrote a new /etc/nftables.conf
+if [[ -d /run/systemd/system ]]; then
+	systemctl reload nftables || nft -f /etc/nftables.conf
+fi
 echo "update.sh: done; undo with: update.sh --rollback"
