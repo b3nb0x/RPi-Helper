@@ -1,0 +1,25 @@
+# pi-gen config for the Auszugsdruck-Box (local build; CI passes the same values as
+# usimd/pi-gen-action inputs in .github/workflows/kontoauszug-release.yml).
+# Local build, from a pi-gen checkout (branch arm64):
+#   cp -r <repo>/Kontoauszug/build/stage-auszugsdruck .   (with 00-auszugsdruck/files/app)
+#   FIRST_USER_PASS=$(openssl rand -base64 24) ./build-docker.sh -c <repo>/Kontoauszug/build/config
+# STAGE_LIST entries are resolved with realpath relative to the pi-gen directory.
+# SPDX-License-Identifier: Apache-2.0
+IMG_NAME=auszugsdruck-box
+RELEASE=trixie
+STAGE_LIST="stage0 stage1 stage2 stage-auszugsdruck"
+DEPLOY_COMPRESSION=xz
+TARGET_HOSTNAME=auszugsbox
+LOCALE_DEFAULT=de_DE.UTF-8
+KEYBOARD_KEYMAP=de
+KEYBOARD_LAYOUT="German"
+TIMEZONE_DEFAULT=Europe/Berlin
+WPA_COUNTRY=DE
+ENABLE_SSH=0
+# cloud-init would let Raspberry Pi Imager add users/SSH and bring netplan next to NM
+ENABLE_CLOUD_INIT=0
+FIRST_USER_NAME=auszugsbox
+# Random, never stored; the stage locks the account anyway (passwd -l).
+# pi-gen refuses DISABLE_FIRST_BOOT_USER_RENAME=1 without a password.
+FIRST_USER_PASS=${FIRST_USER_PASS:-$(openssl rand -base64 24)}
+DISABLE_FIRST_BOOT_USER_RENAME=1

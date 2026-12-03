@@ -1,0 +1,121 @@
+name: kontoauszug-release
+# Builds the Auszugsdruck-Box SD card image (Raspberry Pi OS Lite 64-bit, Trixie) with pi-gen
+# and attaches it to a GitHub Release. Takes ~45-90 min. Tag: kontoauszug-vX.Y.Z
+# workflow_dispatch builds the image as a workflow artifact only (no release).
+
+on:
+  push:
+    tags: ["kontoauszug-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: Kontoauszug
+
+jobs:
+  test: # same as kontoauszug-ci.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e . pytest ruff
+      - run: ruff check .
+      - run: pytest -q
+
+  image:
+    needs: test
+    # Native arm64 runner (free for public repos): pi-gen-action supports it and the build
+    # needs no qemu/binfmt emulation, which roughly halves the build time vs ubuntu-24.04.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    permissions:
+      contents: write # gh release create
+    env:
+      FILES: build/stage-auszugsdruck/00-auszugsdruck/files
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch BLZ directory (Bundesbank + hbci4java, not committed)
+        run: python3 build/fetch-blz.py
+
+      - name: Copy the app into the custom stage
+        env:
+          FINTS_PRODUCT_ID: ${{ secrets.FINTS_PRODUCT_ID }}
+        run: |
+          mkdir -p "$FILES/app"
+          # the same set install.sh copies
+          cp -a common sync printer assistant scripts pyproject.toml "$FILES/app/"
+          find "$FILES/app" -name __pycache__ -prune -exec rm -rf {} +
+          # optional secret; empty file = box reports "Produkt-ID fehlt". Never echoed.
+          (umask 077 && printf '%s' "$FINTS_PRODUCT_ID" >"$FILES/product-id")
+
+      - name: Random password for the (locked) first user
+        id: pw
+        run: |
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          echo "password=$pw" >>"$GITHUB_OUTPUT"
+
+      - name: Build image with pi-gen
+        id: build
+        uses: usimd/pi-gen-action@563dc176d42d631b9c36d0e5bf00c90f23e99bc5 # v2.0.1
+        with:
+          # keep in sync with Kontoauszug/build/config (checked by tests/test_build_stage.py)
+          image-name: auszugsdruck-box
+          stage-list: stage0 stage1 stage2 ./Kontoauszug/build/stage-auszugsdruck
+          release: trixie
+          pi-gen-version: arm64
+          hostname: auszugsbox
+          locale: de_DE.UTF-8
+          timezone: Europe/Berlin
+          keyboard-keymap: de
+          keyboard-layout: German
+          wpa-country: DE
+          enable-ssh: 0
+          enable-cloud-init: 0
+          username: auszugsbox
+          password: ${{ steps.pw.outputs.password }}
+          disable-first-boot-user-rename: 1
+          compression: xz
+          verbose-output: true
+          increase-runner-disk-size: true
+
+      - name: Zip image with SHA256SUMS
+        id: zip
+        env:
+          IMG: ${{ steps.build.outputs.image-path }}
+          REF: ${{ github.ref_name }}
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          cp "$IMG" "$out/"
+          cd "$out"
+          name=$(basename "$IMG")
+          sha256sum "$name" >SHA256SUMS
+          zip_name="auszugsdruck-box-${REF//\//-}.zip"
+          zip -0 "$zip_name" "$name" SHA256SUMS # .xz is already compressed
+          echo "path=$out/$zip_name" >>"$GITHUB_OUTPUT"
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/kontoauszug-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ZIP: ${{ steps.zip.outputs.path }}
+        run: >
+          gh release create "$TAG" "$ZIP" --verify-tag --title "Auszugsdruck-Box $TAG"
+          --notes "SD-Karten-Abbild für Raspberry Pi 5. Mit Raspberry Pi Imager
+          (ohne Anpassungen) oder balenaEtcher auf die Karte schreiben. Prüfsumme in SHA256SUMS."
+
+      - name: Upload image (manual run)
+        if: "!startsWith(github.ref, 'refs/tags/kontoauszug-v')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: auszugsdruck-box
+          path: ${{ steps.zip.outputs.path }}
+          retention-days: 7

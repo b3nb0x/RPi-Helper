@@ -1,0 +1,2 @@
+# pi-gen exports this stage as the image: auszugsdruck-box.img (no "-lite" suffix)
+IMG_SUFFIX=""
