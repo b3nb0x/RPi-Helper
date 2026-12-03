@@ -39,6 +39,9 @@ aussieht). Sie kann kein Geld überweisen.
    Ein Abbild (englisch „Image“) ist der komplette Inhalt der Speicherkarte in einer Datei.
    Die Datei heißt `auszugsdruck-box-kontoauszug-v….zip`. Entpacken Sie sie.
    Darin liegen die Datei `….img.xz` und eine Prüfsumme (`SHA256SUMS`).
+   Nehmen Sie **nicht v0.1.0**: Diese Version ist ohne Produkt-ID erschienen, als
+   Vorabversion (pre-release) markiert und nicht nutzbar. Wie Fachleute die Datei prüfen,
+   steht unter [Für Entwickler](#für-entwickler).
 2. Öffnen Sie den [Raspberry Pi Imager](https://www.raspberrypi.com/software/) auf Ihrem Computer.
    - Gerät: **Raspberry Pi 5**
    - Betriebssystem: **Eigenes Image verwenden** („Use custom“) → die Datei `….img.xz` wählen
@@ -55,38 +58,36 @@ Die Einrichtung machen Sie mit dem Handy. Eine ausführliche Anleitung mit Hilfe
 steht in [docs/einrichtung.md](docs/einrichtung.md).
 
 **Tipp:** Steckt beim ersten Einschalten ein Netzwerkkabel (LAN-Kabel) zum Router in der Box,
-fällt Schritt 1 weg. Öffnen Sie dann gleich `http://auszugsbox.local`.
+fällt Schritt 1 weg. Öffnen Sie dann gleich `http://auszugsbox.local`. Das Kabel muss dann
+**immer** stecken bleiben: Die Box richtet in diesem Fall kein WLAN ein.
 
 ### Schritt 1: WLAN
 
-![Schritt 1: WLAN wählen](docs/img/schritt-1.png)
-*Screenshot folgt*
+*Bild folgt*
 
 Die Box öffnet ein eigenes WLAN mit dem Namen **„Auszugsbox-Setup“**. Verbinden Sie Ihr Handy
 damit. Die Einrichtungsseite öffnet sich von selbst. Wählen Sie Ihr Heim-WLAN und geben Sie
 das WLAN-Passwort ein. Die Box prüft die Verbindung. Dann verbinden Sie Ihr Handy wieder mit
 Ihrem Heim-WLAN und öffnen **http://auszugsbox.local**.
+Ihr WLAN braucht ein Passwort (WPA2). Offene WLANs und Router, die nur WPA3 können, gehen nicht.
 
 ### Schritt 2: Bank
 
-![Schritt 2: Bank angeben](docs/img/schritt-2.png)
-*Screenshot folgt*
+*Bild folgt*
 
 Geben Sie Ihre IBAN oder Ihre Bankleitzahl (BLZ) ein. Die Box zeigt den Namen Ihrer Bank.
 Bestätigen Sie ihn.
 
 ### Schritt 3: Zugang
 
-![Schritt 3: Zugangsdaten eingeben](docs/img/schritt-3.png)
-*Screenshot folgt*
+*Bild folgt*
 
 Geben Sie Ihren Anmeldenamen für das Onlinebanking und Ihre PIN ein.
 Manche Banken geben zusätzlich eine Kunden-ID; nur dann tragen Sie diese auch ein.
 
 ### Schritt 4: TAN-Freischaltung
 
-![Schritt 4: TAN-Freischaltung](docs/img/schritt-4.png)
-*Screenshot folgt*
+*Bild folgt*
 
 Die Bank möchte einmal bestätigen, dass Sie es sind. Dafür brauchen Sie eine TAN
 (eine Zahl, die nur einmal gilt). Die Box kann:
@@ -99,19 +100,18 @@ Dieser Schritt ist am schwierigsten. Holen Sie gern eine Vertrauensperson dazu.
 
 ### Schritt 5: Drucker und Testseite
 
-![Schritt 5: Drucker wählen](docs/img/schritt-5.png)
-*Screenshot folgt*
+*Bild folgt*
 
 Die Box sucht Ihren Drucker. Wählen Sie ihn aus. Die Box druckt eine Testseite.
 Bestätigen Sie, dass die Seite herausgekommen ist.
 
 ### Schritt 6: Passwort und erster Abruf
 
-![Schritt 6: Passwort und erster Abruf](docs/img/schritt-6.png)
-*Screenshot folgt*
+*Bild folgt*
 
-Legen Sie ein Passwort für die Vertrauensperson fest (mindestens 8 Zeichen). Schreiben Sie es auf.
-Dann holt die Box zum ersten Mal Ihre Kontoauszüge ab und druckt neue Auszüge aus.
+Legen Sie ein Passwort für die Vertrauensperson fest (mindestens 10 Zeichen). Schreiben Sie es auf.
+Dann holt die Box zum ersten Mal Ihre Kontoauszüge ab. Beim ersten Mal druckt sie je Konto nur
+die **2 neuesten** Auszüge; ältere überspringt sie.
 
 ## Im Alltag
 
@@ -143,13 +143,19 @@ Ausführlich in [docs/sicherheit.md](docs/sicherheit.md).
 
 - **Nur lesend:** Die Box ruft nur Kontenliste und Kontoauszüge ab. Sie enthält keine
   Funktion zum Überweisen. Ein automatischer Test prüft das bei jeder Änderung am Programm.
-- **Zugangsdaten verschlüsselt und an das Gerät gebunden:** Der Schlüssel steckt fest im
-  Raspberry Pi 5 (im OTP-Speicher, einem Speicher, der sich nur einmal beschreiben lässt).
-  Wer nur die Speicherkarte hat, kann Ihre Daten nicht lesen.
-- **Keine Cloud, keine Fernwartung:** Die Box spricht nur mit Ihrer Bank und Ihrem Drucker.
+- **Zugangsdaten verschlüsselt und an das Gerät gebunden:** Der Schlüssel stammt aus dem
+  Raspberry Pi 5 (aus dem OTP-Speicher, einem Speicher, der sich nur einmal beschreiben lässt).
+  Wer nur die Speicherkarte hat, kann PIN und Anmeldenamen nicht lesen. Gedruckte Auszüge
+  (90 Tage lang), IBAN, Bankname und das WLAN-Passwort liegen aber unverschlüsselt auf der Karte.
+  Wer die **ganze Box** mitnimmt, hat auch die Zugangsdaten. Grenzen: [sicherheit.md](docs/sicherheit.md).
+- **Keine Cloud, keine Fernwartung:** Die Box spricht nur mit Ihrer Bank, Ihrem Drucker, einem
+  Zeitserver und den Sicherheits-Updates von Debian.
 - **SSH aus:** SSH (ein Fernzugang für Fachleute) ist ausgeschaltet.
-- **Nur Port 80 im Heimnetz:** Die Box nimmt nur Verbindungen zur Einrichtungs- und
-  Statusseite an, und nur aus dem Heimnetz.
+- **Nur aus dem Heimnetz erreichbar:** Die Box nimmt nur Verbindungen zur Einrichtungs- und
+  Statusseite an (und SSH, falls eingeschaltet), und nur aus privaten Netzen.
+- **Unverschlüsselt im Heimnetz (HTTP):** Jedes Gerät im Heimnetz, auch smarte Steckdosen oder
+  Kameras, könnte PIN und Passwort beim Eintippen mitlesen. Betreiben Sie die Box nur in einem
+  Heimnetz, dem Sie vertrauen.
 - **PIN und TAN nie im Protokoll:** Sie werden nirgends mitgeschrieben.
 
 ## Einschränkungen
@@ -163,12 +169,18 @@ Ausführlich in [docs/sicherheit.md](docs/sicherheit.md).
   Produkt-ID. Diese gibt es kostenlos bei der Deutschen Kreditwirtschaft (Registrierung auf
   hbci-zka.de). Wer das Abbild selbst baut, muss sich selbst registrieren. Ohne Produkt-ID meldet
   die Box beim Einrichten „Der Box fehlt eine Einstellung. Bitte Vertrauensperson fragen.“ und im Betrieb
-  „Produkt-ID fehlt“.
+  „Produkt-ID fehlt“. Die Produkt-ID ist kein Geheimnis: Jeder kann sie aus dem öffentlichen
+  Abbild lesen.
 - **Offenes Setup-WLAN.** Das WLAN „Auszugsbox-Setup“ hat kein Passwort. Ihr Heim-WLAN-Passwort
   wird darin unverschlüsselt übertragen. Halten Sie Schritt 1 kurz oder nehmen Sie ein LAN-Kabel.
   Bankdaten gehen nie über dieses WLAN.
 - **Erste Einrichtung ohne Passwort.** Bis Schritt 6 fertig ist, kann jeder im Heimnetz die
   Einrichtung öffnen. Wer zuerst kommt, richtet ein. Machen Sie die Einrichtung in einem Zug.
+- **Drucker per Name gemerkt.** Die Box merkt sich den Drucker unter seinem Netzwerknamen
+  (mDNS), damit er auch nach einer neuen IP-Adresse gefunden wird. Ein Gerät im Heimnetz könnte
+  sich deshalb als Ihr Drucker ausgeben.
+- **Ein Dienstbenutzer für alles.** Weboberfläche und Zugangsdaten laufen unter demselben
+  Benutzer. Ein Fehler in der Weboberfläche könnte die PIN entschlüsseln. Eine Trennung ist geplant.
 - **USB-Drucker:** nur HP-Drucker, die der HP-Treiber (HPLIP) kennt. Andere Drucker müssen
   im Netzwerk sein.
 - **Nicht offiziell von Banken unterstützt.** Die Box nutzt die offene FinTS-Schnittstelle.
@@ -199,13 +211,29 @@ ruff check .
 pytest -q
 ```
 
-**Abbild bauen:** Ein Git-Tag `kontoauszug-v*` (zum Beispiel `kontoauszug-v0.1.0`) startet den
+**Abbild bauen:** Ein Git-Tag `kontoauszug-v*` (zum Beispiel `kontoauszug-v0.2.0`) startet den
 Workflow `.github/workflows/kontoauszug-release.yml`. Er testet, baut das Abbild mit pi-gen
 (ca. 45–90 Minuten) und hängt `auszugsdruck-box-<tag>.zip` (Abbild `.img.xz` + `SHA256SUMS`)
-an ein GitHub Release. Die FinTS-Produkt-ID kommt aus dem GitHub-Secret `FINTS_PRODUCT_ID` und
-landet im Abbild in `/etc/auszugsdruck/product.env`. Ein manueller Start
-(`workflow_dispatch`) baut das Abbild nur als Workflow-Artefakt. Lokaler Bau: siehe Kopf von
-`build/config`.
+und zusätzlich `SHA256SUMS` als eigene Datei an ein GitHub Release. Die FinTS-Produkt-ID kommt
+aus dem GitHub-Secret `FINTS_PRODUCT_ID` und landet im Abbild in `/etc/default/auszugsdruck`
+(gehört root). Ohne dieses Secret bricht ein Tag-Bau ab. Ein manueller Start
+(`workflow_dispatch`) baut das Abbild nur als Workflow-Artefakt, auch ohne Produkt-ID.
+Lokaler Bau: siehe Kopf von `build/config`.
+
+**Abbild prüfen:** Jedes Release hat einen Herkunftsnachweis von GitHub (build provenance
+attestation) für die ZIP-Datei:
+
+```bash
+gh attestation verify auszugsdruck-box-kontoauszug-vX.Y.Z.zip -R b3nb0x/RPi-Helper
+unzip auszugsdruck-box-kontoauszug-vX.Y.Z.zip
+sha256sum -c SHA256SUMS
+```
+
+**Lieferkette:** Die Bankliste von HBCI4Java ist auf einen Commit und eine SHA-256-Prüfsumme
+festgelegt. Python-Pakete kommen aus Debian oder mit Hash aus `requirements-pi.lock`.
+Die GitHub Actions sind auf Commits festgelegt (pi-gen selbst auf den Zweig `arm64`).
+
+**Abnahmetest auf echter Hardware:** [docs/abnahmetest.md](docs/abnahmetest.md).
 
 **Lizenz:** Apache-2.0, siehe [LICENSE](../LICENSE) im Wurzelverzeichnis des Repos.
 python-fints steht unter LGPL-3.0 und wird nur als Abhängigkeit installiert, nicht mitgeliefert.

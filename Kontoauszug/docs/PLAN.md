@@ -129,7 +129,7 @@ ob die Bank elektronische Kontoauszüge (HKEKA) anbietet; wenn nicht: gleiche fr
 - Liste der Verfahren kommt aus der Bankantwort; vorausgewählt ist chipTAN, sonst das erste angebotene.
 
 ## 4. Sicherheit
-- nftables: nur Port 80 eingehend, nur aus privaten Netzen/Hotspot; ausgehend erlaubt (Bank, Drucker).
+- nftables: eingehend nur Port 80 (und 22, wenn SSH an ist) aus privaten Netzen, mDNS, DHCP/DNS im Hotspot; ausgehend erlaubt (Bank, Drucker, NTP, Sicherheitsupdates).
 - SSH aus (`ENABLE_SSH=0`), nur über Admin-Aktion einschaltbar. Erster Benutzer mit gesperrtem Passwort.
 - Keine Cloud, keine Fernwartung, keine Telemetrie. Updates nur über neues Image (Doku) bzw. `scripts/update.sh` lokal.
 - Logging: eigener `logging.Filter`, der PIN/TAN-Werte schwärzt; PIN/TAN werden nie geloggt oder in Formular-Fehlerseiten zurückgegeben. Test dafür.
@@ -170,7 +170,8 @@ kann nicht zuverlässig gleichzeitig Hotspot und Client sein). Deshalb:
    Danach endgültig umschalten; das Handy kehrt ins Haushalts-WLAN zurück.
 2. **Heimnetz-Phase** (unter `http://auszugsbox.local`, weiter im Setup-Modus): Bank → Zugang → TAN →
    Drucker + Testseite → Admin-Passwort festlegen → erste Synchronisierung + Erfolgsmeldung.
-Ist beim Erststart schon ein LAN-Kabel mit Internet angeschlossen, entfällt die Hotspot-Phase.
+Ist beim Erststart schon ein LAN-Kabel mit Internet angeschlossen (firstboot wartet bis 30 s),
+entfällt die Hotspot-Phase; es wird kein WLAN-Profil angelegt, das Kabel muss stecken bleiben.
 
 ### Rechte-Trennung: Root-Helfer
 Der Assistent läuft als Benutzer `auszugsdruck` (Gruppe `lpadmin`, Port 80 über
@@ -182,10 +183,23 @@ Der Assistent läuft als Benutzer `auszugsdruck` (Gruppe `lpadmin`, Port 80 übe
 | `wifi-scan` | JSON-Liste `[{"ssid","signal","security"}]` auf stdout (aus Cache, wenn Hotspot läuft) |
 | `wifi-test <ssid>` | PSK von stdin; Hotspot aus, verbinden, IP auf stdout, zurück in den Hotspot; Exit≠0 bei Fehler |
 | `wifi-connect <ssid>` | PSK von stdin; endgültig verbinden, Hotspot aus (NM-Verbindung „haushalt“) |
-| `hotspot-on` / `hotspot-off` | Hotspot „Auszugsbox-Setup“ an/aus |
-| `apply` | liest config.yaml: Timer-Zeitplan setzen, Timer + Path-Unit aktivieren, SSH gemäß `admin.ssh_enabled`, Setup-Flag löschen |
-| `setup-mode` | Setup-Flag `/var/lib/auszugsdruck/setup-mode` setzen + Hotspot an (Admin-Aktion „Assistent neu“) |
+| `hotspot-on` / `hotspot-off` | Hotspot „Auszugsbox-Setup“ an/aus; `hotspot-on` legt den Marker `/run/auszugsdruck/hotspot-active` an, `hotspot-off` löscht ihn (daran erkennt der Assistent die Hotspot-Phase) |
+| `apply` | liest config.yaml: Timer-Zeitplan setzen, Timer + Path-Unit aktivieren, SSH gemäß `admin.ssh_enabled`, Setup-Flag löschen, Hotspot aus |
+| `setup-mode` | nur Setup-Flag `/var/lib/auszugsdruck/setup-mode` (Inhalt `admin`) setzen, **kein** Hotspot (Admin-Aktion „Assistent neu“: läuft im Heimnetz, beginnt bei „Bank“, mit Admin-Login) |
 | `reboot` | Neustart |
 
-Setup-Modus aktiv ⇔ keine `config.yaml` **oder** Datei `/var/lib/auszugsdruck/setup-mode` existiert.
+Setup-Modus aktiv ⇔ keine `config.yaml` **oder** Datei `/var/lib/auszugsdruck/setup-mode` existiert
+und ist jung genug: Inhalt `admin`/`wizard` 2 h, `button` (Reset-Taste, von firstboot gesetzt) 24 h.
+Hotspot nur bei `button` oder wenn die Box offline ist; bei `button` öffnet sich der Assistent ohne Login.
+Admin-Passwort mindestens 10 Zeichen.
+
+### Produkt-ID und Geräteschlüssel
+- **Produkt-ID**: nicht in `/etc/auszugsdruck/product.env` (für den Dienstbenutzer beschreibbar →
+  LD_PRELOAD-Einschleusung), sondern `AUSZUGSDRUCK_PRODUCT_ID=…` in `/etc/default/auszugsdruck`
+  (root:root 0644, `EnvironmentFile=` von Assistent und Sync). Quelle: GitHub-Secret
+  `FINTS_PRODUCT_ID`; Tag-Builds brechen ohne ab. Kein Geheimnis (aus dem Abbild lesbar).
+- **Geräteschlüssel**: Der Dienstbenutzer kann den OTP nicht lesen. firstboot.sh (root) leitet bei
+  jedem Start `HMAC-SHA256(OTP, "auszugsdruck secrets v1")` nach `/run/auszugsdruck/device.key`
+  ab (tmpfs, root:auszugsdruck 0640); `common/secrets.py` macht daraus per HKDF den AES-Schlüssel.
+  Auf einem Pi 5 ohne device.key verweigert die Box den Ersatzschlüssel `secret.key`.
 Die Konfigurationsdatei schreibt der Assistent selbst (`/etc/auszugsdruck/` gehört `root:auszugsdruck`, 0770).

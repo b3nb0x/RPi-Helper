@@ -21,8 +21,10 @@ Legen Sie bereit:
 Stecken Sie dann das Netzteil in die Box. Warten Sie etwa zwei Minuten.
 
 **Mit LAN-Kabel geht es einfacher:** Ist die Box beim Einschalten mit einem Netzwerkkabel am
-Router angeschlossen, braucht sie kein eigenes WLAN. Schritt 1 fällt weg. Öffnen Sie auf dem
-Handy (im Heim-WLAN) gleich `http://auszugsbox.local` und machen Sie mit Schritt 2 weiter.
+Router angeschlossen und im Internet, öffnet sie kein eigenes WLAN. Schritt 1 fällt weg. Öffnen
+Sie auf dem Handy (im Heim-WLAN) gleich `http://auszugsbox.local`; der Assistent beginnt bei
+Schritt 2. **Das Kabel muss danach immer stecken bleiben**, denn die Box richtet so kein WLAN
+ein. Das ist auch sicherer: Das offene WLAN „Auszugsbox-Setup“ entfällt.
 
 ## Schritt 1: WLAN
 
@@ -32,7 +34,8 @@ Handy (im Heim-WLAN) gleich `http://auszugsbox.local` und machen Sie mit Schritt
    und geben Sie `http://10.42.0.1` ein.
 4. Wählen Sie Ihr Heim-WLAN aus der Liste. Fehlt es, tippen Sie auf „Nochmal suchen“ oder
    wählen Sie „Anderes WLAN“ und geben den Namen selbst ein.
-5. Geben Sie das WLAN-Passwort ein und tippen Sie auf „Verbinden“.
+5. Geben Sie das WLAN-Passwort ein und tippen Sie auf „Verbinden“. Ihr WLAN muss ein Passwort
+   haben (WPA2); offene WLANs gehen nicht.
 6. Die Box prüft jetzt die Verbindung. Ihr Handy verliert dabei kurz die Verbindung zur Box.
    Das ist normal. Die Seite lädt von selbst neu.
 7. Sie sehen „Verbunden!“ und eine Adresse, zum Beispiel `http://192.168.178.42`.
@@ -176,13 +179,14 @@ für die TAN.
 
 ## Schritt 6: Passwort und erster Abruf
 
-1. Legen Sie ein **Passwort für die Vertrauensperson** fest (mindestens 8 Zeichen).
+1. Legen Sie ein **Passwort für die Vertrauensperson** fest (mindestens 10 Zeichen).
    Geben Sie es zweimal ein. Schreiben Sie es auf und bewahren Sie es gut auf.
    Damit kann die Vertrauensperson später Einstellungen ändern.
 2. Tippen Sie auf „Einrichtung abschließen“. Die Box speichert alles und holt zum ersten Mal
    Ihre Kontoauszüge ab. Das kann ein paar Minuten dauern. Die Seite lädt von selbst neu.
 3. Sie sehen „Alles eingerichtet“. Neue Auszüge werden jetzt gedruckt.
-   Beim ersten Mal können das mehrere Auszüge sein: alle, die die Bank noch bereithält.
+   Beim ersten Mal druckt die Box je Konto nur die **2 neuesten** Auszüge. Ältere Auszüge, die
+   die Bank noch bereithält, überspringt sie (sie werden auch später nicht gedruckt).
 
 ### Wenn es in Schritt 6 nicht klappt
 
@@ -196,16 +200,20 @@ für die TAN.
 
 Wenn ein Taster an der Box angeschlossen ist (an GPIO 17 und Masse), können Sie die Einrichtung
 neu starten. Das hilft zum Beispiel, wenn sich das WLAN geändert hat oder das Passwort für die
-Vertrauensperson vergessen ist.
+Vertrauensperson vergessen ist. Ein neues WLAN geht **nur** so; „Assistent neu starten“ im
+Bereich für Vertrauenspersonen beginnt erst bei der Bank.
 
 1. Ziehen Sie das Netzteil.
 2. Halten Sie den Taster gedrückt.
 3. Stecken Sie das Netzteil wieder ein. **Halten Sie den Taster weiter gedrückt, bis etwa
-   30 Sekunden nach dem Einschalten.**
-4. Lassen Sie los. Die Box öffnet wieder das WLAN „Auszugsbox-Setup“. Machen Sie weiter mit
-   Schritt 1.
+   30 Sekunden nach dem Einschalten.** Die Box prüft den Taster früh beim Start, nur etwa
+   10 Sekunden lang; er muss dabei 5 Sekunden am Stück gedrückt sein.
+4. Lassen Sie los. Die Box öffnet wieder das WLAN „Auszugsbox-Setup“ (auch wenn ein LAN-Kabel
+   steckt). Machen Sie weiter mit Schritt 1.
 
-Ein Passwort brauchen Sie dabei nicht: Wer die Taste drückt, steht ja vor der Box.
+Ein Passwort brauchen Sie dabei nicht: Wer die Taste drückt, steht ja vor der Box. Das gilt
+höchstens 24 Stunden. Ist die Einrichtung bis dahin nicht fertig, beginnen Sie mit der
+Reset-Taste von vorn.
 Ihre bisherigen Bankdaten bleiben gespeichert, bis Sie den Assistenten ganz durchlaufen haben.
 
 Den Taster schließen Sie so an: ein Draht an den Stift **GPIO 17** (Pin 11 der Stiftleiste),

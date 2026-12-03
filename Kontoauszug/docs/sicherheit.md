@@ -17,7 +17,7 @@ Ein Bedrohungsmodell beschreibt, wer angreifen könnte und wie.
 
 | Bedrohung | Schutz |
 |---|---|
-| Jemand stiehlt die Speicherkarte oder liest sie aus | Zugangsdaten sind mit einem Schlüssel verschlüsselt, der fest im Raspberry Pi 5 steckt. Die Karte allein ist wertlos. |
+| Jemand stiehlt die Speicherkarte, findet eine weggeworfene Karte oder kopiert ihren Inhalt | PIN, Anmeldename und Bank-Sitzung sind mit einem Schlüssel aus dem Raspberry Pi 5 verschlüsselt. Ohne genau diesen Pi sind sie nicht lesbar. (Andere Daten auf der Karte schon, siehe unten.) |
 | Ein Fehler im Programm löst eine Zahlung aus | Die Box enthält keine Zahlungsfunktion. Ein Test verhindert, dass jemand eine einbaut. |
 | Jemand im Heimnetz will Einstellungen ändern | Admin-Bereich mit Passwort, Sperre nach falschen Versuchen. |
 | Ein Angreifer aus dem Internet | Die Firewall nimmt nur Verbindungen aus privaten Netzen an. Die Box ist kein Router. |
@@ -38,30 +38,58 @@ vorkommen. Bei jedem Push läuft dieser Test in der CI (automatische Prüfung au
 ### Verschlüsselte Zugangsdaten
 
 Die Zugangsdaten liegen in `/var/lib/auszugsdruck/secrets.bin` (nur für den Dienstbenutzer
-lesbar, Rechte 0600). Verschlüsselt wird mit AES-256-GCM. Den Schlüssel leitet die Box mit
-HKDF aus dem **OTP-Schlüssel des Raspberry Pi 5** ab.
+lesbar, Rechte 0600). Verschlüsselt wird mit AES-256-GCM.
 
-OTP heißt „one-time programmable“: ein kleiner Speicher im Chip, den man nur einmal
-beschreiben kann. Beim ersten Start schreibt `firstboot.sh` dort einen zufälligen Schlüssel
-hinein (`rpi-otp-private-key`). Das lässt sich nicht rückgängig machen. Der Schlüssel verlässt
-den Pi nie und liegt nicht auf der Speicherkarte.
+OTP heißt „one-time programmable“: ein kleiner Speicher im Chip des Raspberry Pi 5, den man nur
+einmal beschreiben kann. Beim ersten Start schreibt `firstboot.sh` dort einen zufälligen
+Schlüssel hinein (`rpi-otp-private-key`). Das lässt sich nicht rückgängig machen.
+
+Bei **jedem** Start liest root den OTP-Schlüssel, leitet daraus einen Geräteschlüssel ab
+(HMAC-SHA256) und legt ihn in `/run/auszugsdruck/device.key` (Rechte 0640, Gruppe
+`auszugsdruck`). `/run` liegt nur im Arbeitsspeicher, nie auf der Karte. Der Dienstbenutzer kann
+den OTP-Speicher selbst nicht lesen. Aus dem Geräteschlüssel macht die Box mit HKDF den
+AES-Schlüssel.
+
+**Wovor das schützt:** Wer nur die Speicherkarte hat (gestohlen, verloren, weggeworfen oder eine
+Kopie davon), kann PIN, Anmeldenamen und Bank-Sitzung nicht lesen.
+
+**Wovor das nicht schützt:**
+
+- **Programm, das als Dienstbenutzer läuft:** Die Weboberfläche und der Abruf laufen als
+  `auszugsdruck` und dürfen den Geräteschlüssel lesen. Ein Fehler in der Weboberfläche kann
+  also die PIN entschlüsseln.
+- **Diebstahl der ganzen Box:** Pi und Karte zusammen starten ganz normal und entschlüsseln
+  die Daten selbst.
+- **Veränderte Karte („evil maid“):** Wer die Karte kurz herausnimmt, verändert und wieder
+  einsteckt, kann beim nächsten Start mitlesen. Tipp: ein Siegel-Aufkleber über den
+  Kartenschlitz, der beim Herausziehen sichtbar reißt.
 
 **Warum nicht Python-Keyring?** Die Box muss jeden Morgen ohne Menschen abrufen. Also muss sie
 die PIN selbst entschlüsseln können. Ein Keyring auf einer verschlüsselten Datei bräuchte
-dafür ein Passwort, und das läge wieder auf der Speicherkarte. Bei Diebstahl der Karte hätte der
-Dieb beides. Der OTP-Schlüssel dagegen bleibt im Gerät. Folge: Die Daten lassen sich nur auf
-genau diesem Pi entschlüsseln. Eine Sicherung auf ein anderes Gerät ist deshalb nicht möglich
-(siehe [betrieb.md](betrieb.md#sicherung)).
+dafür ein Passwort, und das läge wieder auf der Speicherkarte. Folge der OTP-Lösung: Die Daten
+lassen sich nur auf genau diesem Pi entschlüsseln. Eine Sicherung auf ein anderes Gerät ist
+nicht möglich (siehe [betrieb.md](betrieb.md#sicherung)).
 
-**Ersatzschlüssel ohne Pi 5:** Fehlt der OTP-Schlüssel (älterer Pi, Testrechner), erzeugt die Box
-eine zufällige Schlüsseldatei `/var/lib/auszugsdruck/secret.key` (0600). Dann schützt die
-Verschlüsselung **nicht** gegen Diebstahl der Karte, weil Schlüssel und Daten zusammen auf der
-Karte liegen. Hat die Box schon Zugangsdaten mit dieser Datei gespeichert, schreibt
-`firstboot.sh` keinen OTP-Schlüssel mehr nach, damit die Daten lesbar bleiben.
+**Ersatzschlüssel nur ohne Pi 5:** Auf einem Raspberry Pi 5 verweigert die Box eine
+Schlüsseldatei auf der Karte. Fehlt dort der Geräteschlüssel, speichert sie keine
+Zugangsdaten („Geräteschlüssel nicht lesbar“). Auf anderen Geräten (älterer Pi, Testrechner)
+erzeugt sie eine zufällige Schlüsseldatei `/var/lib/auszugsdruck/secret.key` (0600). Dann
+schützt die Verschlüsselung **nicht** gegen Diebstahl der Karte, und die Statusseite zeigt
+einen Hinweis.
 
-Die Konfiguration `/etc/auszugsdruck/config.yaml` enthält keine Geheimnisse. Das Admin-Passwort
-steht dort nur als scrypt-Hash (eine Einwegumrechnung; das Passwort lässt sich daraus nicht
-zurückgewinnen).
+**Unverschlüsselt auf der Karte** liegen: die gedruckten Auszüge als PDF (`gedruckt/`, werden
+nach 90 Tagen gelöscht), die Liste der abgerufenen Auszüge (`state.db`), IBAN und Bank in
+`/etc/auszugsdruck/config.yaml` und das Heim-WLAN-Passwort (NetworkManager-Datei in
+`/etc/NetworkManager/system-connections/`, nur für root lesbar).
+
+Die Konfiguration enthält keine PIN. Das Admin-Passwort steht dort nur als scrypt-Hash (eine
+Einwegumrechnung; das Passwort lässt sich daraus nicht zurückgewinnen).
+
+### FinTS-Produkt-ID
+
+Die Produkt-ID steht in `/etc/default/auszugsdruck` (gehört root, der Dienstbenutzer kann sie
+nicht ändern). Sie kommt beim Bau aus dem GitHub-Secret `FINTS_PRODUCT_ID`. Sie ist **kein
+Geheimnis**: Jeder kann sie aus dem öffentlichen Abbild lesen.
 
 ### Rechte-Trennung und Root-Helfer
 
@@ -76,16 +104,32 @@ nur dieses Skript. Das Skript kennt nur feste Aktionen (`wifi-scan`, `wifi-test`
 Argument. Das WLAN-Passwort bekommt es über die Standardeingabe, nie als Befehlsargument,
 damit andere Prozesse es nicht sehen.
 
+**Schwäche:** Ein einziger Dienstbenutzer hält Weboberfläche und Zugangsdaten. Eine Trennung
+in zwei Benutzer steht auf der [Roadmap](roadmap.md).
+
 Der Assistent selbst darf `sudo` aufrufen. Deshalb hat er weniger systemd-Schutz als Abruf und
 Druck.
 
-### Firewall (nftables)
+### Netzwerk und Firewall (nftables)
 
-- Eingehend nur: Port 80 (Weboberfläche) und Port 22 (SSH, nur wenn eingeschaltet), jeweils
-  nur aus privaten Netzen (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, Link-Local, IPv6 ULA).
-- Dazu mDNS (für `auszugsbox.local`) und im Setup-WLAN DHCP und DNS.
-- Weiterleiten ist verboten: Die Box verbindet das Setup-WLAN nicht mit dem Internet.
-- Ausgehend ist alles erlaubt (Bank, Drucker, Zeitserver).
+Eingehend (alles andere wird verworfen):
+
+- Port 80 (Weboberfläche) und Port 22 (SSH, nur wenn eingeschaltet) nur aus privaten Netzen
+  (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, Link-Local, IPv6 ULA),
+- mDNS (UDP 5353, für `auszugsbox.local`),
+- im Setup-WLAN: DHCP und DNS.
+
+Weiterleiten ist verboten: Die Box verbindet das Setup-WLAN nicht mit dem Internet.
+
+Ausgehend sperrt die Firewall nichts. Die Box selbst verbindet sich nur mit:
+
+- der Bank (FinTS über HTTPS). Die Box nimmt nur geprüfte `https://`-Adressen mit öffentlichem
+  Namen und folgt keiner Weiterleitung, damit die PIN nicht woanders landet.
+- dem Drucker,
+- einem Zeitserver (NTP),
+- den Sicherheits-Updates von Debian (`unattended-upgrades`, nur Sicherheits-Updates, kein
+  automatischer Neustart). Kernel und Firmware von Raspberry Pi werden **nicht** automatisch
+  aktualisiert; dafür gibt es ein neues Abbild.
 
 ### Weboberfläche
 
@@ -93,18 +137,41 @@ Druck.
 - Schutz gegen DNS-Rebinding: Im Heimnetz antwortet die Box nur auf `auszugsbox.local`,
   `auszugsbox` oder eine IP-Adresse.
 - Strenge Content-Security-Policy, Cookies nur für die Box (`SameSite=Strict`, `HttpOnly`).
-- Admin-Anmeldung: 5 Fehlversuche je Adresse → 5 Minuten Sperre; höchstens 50 Fehlversuche
-  pro Stunde insgesamt.
+- Admin-Passwort: mindestens 10 Zeichen. Anmeldung: 5 Fehlversuche je Adresse → 5 Minuten
+  Sperre; höchstens 50 Fehlversuche pro Stunde insgesamt.
 - PIN und WLAN-Passwort liegen während der Einrichtung nur im Arbeitsspeicher und werden nach
   15 Minuten Untätigkeit verworfen.
 - Einen schon eingerichteten Assistenten öffnet nur, wer das Admin-Passwort kennt oder die
-  Reset-Taste beim Einschalten drückt (körperlich anwesend ist).
+  Reset-Taste beim Einschalten drückt (körperlich anwesend ist). Der Merker dafür verfällt
+  nach 2 Stunden (Admin) bzw. 24 Stunden (Reset-Taste).
 
 ### Keine Cloud, keine Fernwartung
 
-Die Box sendet keine Telemetrie und hat keinen Fernzugang. Raspberry Pi Connect wird beim Bau
-entfernt. SSH ist aus. Der vom Bau angelegte Benutzer `auszugsbox` hat ein gesperrtes Passwort.
-Updates gibt es nur über ein neues Abbild oder `scripts/update.sh` (lokal).
+Die Box sendet keine Telemetrie und hat keinen Fernzugang. Raspberry Pi Connect und cloud-init
+werden beim Bau entfernt. SSH ist aus; `sshswitch` ist gesperrt (maskiert), eine Datei `ssh` auf
+der Boot-Partition schaltet SSH also **nicht** ein. Der vom Bau angelegte Benutzer `auszugsbox`
+hat ein gesperrtes Passwort. Programm-Updates gibt es nur über ein neues Abbild oder
+`scripts/update.sh` (lokal). `update.sh` nimmt ein Archiv nur mit passender Prüfsumme
+`<archiv>.sha256` an, einen Ordner nur, wenn er root gehört, für niemanden sonst beschreibbar ist
+und keine symbolischen Links enthält. Danach lädt es die Firewall neu.
+
+### Lieferkette
+
+- Bankliste (FinTS-Adressen) von HBCI4Java: auf einen Commit und eine SHA-256-Prüfsumme
+  festgelegt (`build/fetch-blz.py`). Die Adressen entscheiden, wohin die PIN geht.
+- Python-Pakete: aus Debian oder mit Hash aus `requirements-pi.lock` (`pip --require-hashes`).
+- GitHub Actions auf Commits festgelegt; pi-gen selbst nur auf den Zweig `arm64`.
+- Jedes Release hat `SHA256SUMS` als eigene Datei und einen Herkunftsnachweis von GitHub
+  (build provenance attestation). Prüfen:
+
+  ```bash
+  gh attestation verify auszugsdruck-box-kontoauszug-vX.Y.Z.zip -R b3nb0x/RPi-Helper
+  unzip auszugsdruck-box-kontoauszug-vX.Y.Z.zip
+  sha256sum -c SHA256SUMS
+  ```
+
+- v0.1.0 ist ohne Produkt-ID erschienen und als Vorabversion (pre-release) markiert: nicht
+  nutzbar.
 
 ### Protokolle
 
@@ -115,25 +182,31 @@ Ein Test (`tests/test_logsafe.py`) prüft das.
 ## Bekannte Grenzen
 
 - **Offenes Setup-WLAN:** „Auszugsbox-Setup“ hat kein Passwort. Wer in der Nähe ist, kann sich
-  während der Einrichtung verbinden und das Heim-WLAN-Passwort mitlesen. Bankdaten gehen nie
-  über dieses WLAN. Abhilfe: Schritt 1 kurz halten oder LAN-Kabel benutzen.
-- **Kein HTTPS im Heimnetz:** Die Verbindung zwischen Handy und Box ist unverschlüsselt. Wer das
-  Heimnetz mitlesen kann, sieht PIN und Admin-Passwort bei der Eingabe. Im eigenen WLAN mit
-  WPA2/WPA3 ist das Risiko gering.
+  während der Einrichtung verbinden und das Heim-WLAN-Passwort mitlesen. Die erste Einrichtung
+  ist ungeschützt. Bankdaten gehen nie über dieses WLAN. Abhilfe: Schritt 1 kurz halten oder
+  LAN-Kabel benutzen.
+- **Kein HTTPS im Heimnetz:** Die Verbindung zwischen Handy und Box ist unverschlüsselt. Jedes
+  Gerät im Heimnetz, auch smarte Steckdosen, Kameras oder Lautsprecher, könnte PIN und
+  Admin-Passwort bei der Eingabe mitlesen. Betreiben Sie die Box nur in einem vertrauenswürdigen
+  Heimnetz.
 - **Erste Einrichtung ohne Passwort:** Bis das Admin-Passwort gesetzt ist, kann jeder im Heimnetz
   den Assistenten öffnen.
-- **Wer die Box hat, hat die Daten:** Wer das ganze Gerät (Pi mit Karte) mitnimmt, kann es
-  starten. Die Box entschlüsselt die Zugangsdaten dann selbst. Ohne TAN kann damit aber niemand
-  überweisen, und die Box hat ohnehin keine Zahlungsfunktion.
+- **Drucker per mDNS-Name:** Die Box merkt sich den Drucker unter seinem Netzwerknamen, nicht
+  unter seiner IP-Adresse. So druckt sie weiter, wenn der Router dem Drucker eine neue Adresse
+  gibt. Dafür könnte sich ein anderes Gerät im Heimnetz als Drucker ausgeben und Auszüge
+  erhalten.
+- **Ein Dienstbenutzer für alles:** Weboberfläche und Zugangsdaten teilen sich den Benutzer
+  `auszugsdruck` (siehe oben).
+- **Wer die Box hat, hat die Daten:** Wer das ganze Gerät mitnimmt, kann es starten. Ohne TAN
+  kann damit aber niemand überweisen, und die Box hat ohnehin keine Zahlungsfunktion.
+- **Veränderte Karte:** siehe oben (Siegel über den Kartenschlitz).
 - **Systempartition unverschlüsselt:** siehe nächster Abschnitt.
-- **Ersatzschlüssel:** Ohne Pi 5 (siehe oben) schützt die Verschlüsselung nicht gegen
-  Kartendiebstahl.
 
 ## Folgeaufgabe: Verschlüsselung der Systempartition
 
-Bisher ist nur `secrets.bin` verschlüsselt. Konfiguration, Statusdateien und **die gedruckten
-Auszüge in `gedruckt/`** liegen unverschlüsselt auf der Karte. Wer die Karte ausliest, sieht
-also Bankname, IBAN und die PDF-Auszüge, aber nicht die PIN.
+Bisher ist nur `secrets.bin` verschlüsselt. Konfiguration, Statusdateien, WLAN-Passwort und
+**die gedruckten Auszüge in `gedruckt/`** liegen unverschlüsselt auf der Karte. Wer die Karte
+ausliest, sieht also Bankname, IBAN und die PDF-Auszüge, aber nicht die PIN.
 
 Warum ist das noch nicht umgesetzt?
 
@@ -145,5 +218,5 @@ Warum ist das noch nicht umgesetzt?
   schlimmer als das Risiko.
 - Das pi-gen-Abbild müsste dafür beim ersten Start die Partition umbauen.
 
-Einfachere Teilschritte für später: gedruckte Auszüge nach einiger Zeit löschen oder sie
+Schon umgesetzt: Gedruckte Auszüge werden nach 90 Tagen gelöscht. Später denkbar: sie
 ebenfalls mit dem Geräteschlüssel verschlüsseln. Siehe [roadmap.md](roadmap.md).

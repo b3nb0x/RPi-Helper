@@ -11,11 +11,12 @@ Die Einrichtung steht in [einrichtung.md](einrichtung.md).
 2. Der Abruf (`auszugsdruck-sync.service`) fragt die Bank nach neuen Kontoauszügen.
    Neue Auszüge legt er als PDF in die Warteschlange.
 3. Sobald dort etwas Neues liegt, startet der Druck (`auszugsdruck-print.service`).
-   Gedruckte Auszüge wandern ins Archiv.
+   Gedruckte Auszüge wandern ins Archiv und werden dort nach 90 Tagen gelöscht.
 4. Ist der Drucker aus, bleibt der Auszug in der Warteschlange. Die Box versucht es alle
    15 Minuten wieder (`auszugsdruck-print-retry.timer`), auch nach einem Neustart.
 
 Die Box merkt sich jeden abgerufenen Auszug. Jeder Auszug wird deshalb nur einmal gedruckt.
+Beim allerersten Abruf druckt sie je Konto nur die 2 neuesten Auszüge; ältere überspringt sie.
 
 ## Die Statusseite
 
@@ -40,7 +41,7 @@ Nach 15 Minuten ohne Klick (spätestens nach 2 Stunden) werden Sie abgemeldet.
 |---|---|---|
 | **Neue TAN-Freischaltung** | Meldung „Neue TAN nötig“ (etwa alle 90 bis 180 Tage) | Nur der TAN-Schritt der Einrichtung. Danach holt die Box sofort die Auszüge ab. |
 | **Zugangsdaten neu eingeben** | Meldung „Zugangsdaten prüfen“, oder PIN/Anmeldename haben sich geändert | Anmeldename, PIN und danach TAN neu. Bei falscher PIN bleiben die alten Daten erhalten. |
-| **Assistent neu starten** | Neues WLAN, neuer Drucker, andere Bank | Die Box öffnet wieder das WLAN „Auszugsbox-Setup“. Die ganze Einrichtung läuft neu. Die alten Daten gelten weiter, bis sie fertig ist. Im Heimnetz fragt der Assistent wieder nach dem Passwort. |
+| **Assistent neu starten** | Neuer Drucker, andere Bank | Der Assistent läuft im Heimnetz (kein eigenes WLAN) und beginnt bei der Bank. Er fragt wieder nach dem Passwort. Die alten Daten gelten weiter, bis er fertig ist. Nach 2 Stunden ohne Abschluss verfällt er. **Neues WLAN geht nur mit der [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht).** |
 | **SSH einschalten / ausschalten** | Nur für Fachleute, zur Fehlersuche | Schaltet den Fernzugang SSH (Port 22, nur aus dem Heimnetz) an oder aus. Standard: aus. |
 | **Box neu starten** | Wenn etwas hängt | Neustart, dauert etwa zwei Minuten. |
 | **Abmelden** | Am Ende | Beendet die Anmeldung. |
@@ -49,8 +50,9 @@ Passwort vergessen? Dann hilft nur die [Reset-Taste](einrichtung.md#reset-taste-
 und eine neue Einrichtung.
 
 **Hinweis zu SSH:** Das Abbild hat einen Benutzer `auszugsbox`, dessen Passwort gesperrt ist.
-Bevor Sie sich mit SSH anmelden können, müssen Sie einen SSH-Schlüssel für einen Benutzer
-hinterlegen (zum Beispiel über die Speicherkarte an einem anderen Computer). Schalten Sie SSH
+Hinterlegen Sie deshalb **zuerst** einen SSH-Schlüssel für einen Benutzer (zum Beispiel über
+die Speicherkarte an einem anderen Computer) und schalten Sie erst dann SSH ein. Eine Datei
+`ssh` auf der Boot-Partition bewirkt nichts (`sshswitch` ist gesperrt). Schalten Sie SSH
 nach der Fehlersuche wieder aus.
 
 ## Wo liegen die Dateien?
@@ -58,16 +60,17 @@ nach der Fehlersuche wieder aus.
 | Pfad | Inhalt |
 |---|---|
 | `/etc/auszugsdruck/config.yaml` | Einstellungen (Bank, Drucker, Zeitplan, Passwort-Hash). Keine PIN. |
-| `/etc/auszugsdruck/product.env` | FinTS-Produkt-ID, vom Bau des Abbilds |
+| `/etc/default/auszugsdruck` | FinTS-Produkt-ID, vom Bau des Abbilds (gehört root) |
+| `/run/auszugsdruck/device.key` | Geräteschlüssel, bei jedem Start aus dem OTP-Speicher abgeleitet; nur im Arbeitsspeicher |
 | `/var/lib/auszugsdruck/secrets.bin` | Anmeldename, PIN und Bank-Sitzungsdaten, verschlüsselt |
 | `/var/lib/auszugsdruck/queue/` | Auszüge, die auf den Druck warten |
 | `/var/lib/auszugsdruck/druckt/` | Auszug, der gerade gedruckt wird |
-| `/var/lib/auszugsdruck/gedruckt/JJJJ-MM/` | gedruckte Auszüge, nach Monat |
+| `/var/lib/auszugsdruck/gedruckt/JJJJ-MM/` | gedruckte Auszüge, nach Monat; nach 90 Tagen gelöscht |
 | `/var/lib/auszugsdruck/defekt/` | Dateien, die kein gültiges PDF waren (werden nicht gedruckt) |
 | `/var/lib/auszugsdruck/status/` | Statusdateien `network.json`, `sync.json`, `printer.json` |
 | `/var/lib/auszugsdruck/state.db` | Liste der schon abgerufenen Auszüge |
 | `/var/lib/auszugsdruck/auth_failed` | Merker: Bank hat die Anmeldung abgelehnt; kein weiterer Abruf, bis die TAN-Freischaltung im Assistenten klappt |
-| `/var/lib/auszugsdruck/setup-mode` | Merker: Einrichtung läuft |
+| `/var/lib/auszugsdruck/setup-mode` | Merker: Einrichtung läuft (`admin`/`wizard`: verfällt nach 2 Stunden, `button`: nach 24 Stunden) |
 | `/opt/auszugsdruck/app/` | das Programm; `app.old` = vorherige Version |
 
 Einen Auszug noch einmal drucken: Kopieren Sie die PDF-Datei als Benutzer `auszugsdruck`
@@ -109,7 +112,10 @@ sudo /usr/local/lib/auszugsdruck/helper apply
 
 ## Update
 
-Es gibt zwei Wege. Die Box lädt nie selbst etwas aus dem Internet.
+Sicherheits-Updates von Debian spielt die Box selbst ein (`unattended-upgrades`, nur
+Sicherheits-Updates, kein automatischer Neustart). Kernel und Firmware von Raspberry Pi
+werden **nicht** automatisch aktualisiert. Für das Programm der Box gibt es zwei Wege; es lädt
+sich nie selbst aus dem Internet.
 
 1. **Neues Abbild** (einfach): Neue Version aus den GitHub Releases auf eine Speicherkarte
    schreiben und die Box neu einrichten. Alle Einstellungen gehen dabei verloren.
@@ -121,6 +127,10 @@ Es gibt zwei Wege. Die Box lädt nie selbst etwas aus dem Internet.
    sudo /opt/auszugsdruck/app/scripts/update.sh --rollback   # zurück zur vorigen Version
    ```
 
+   Neben dem Archiv muss die Prüfsumme `app.tar.gz.sha256` liegen (erzeugt mit
+   `sha256sum app.tar.gz >app.tar.gz.sha256`). Ein Ordner muss root gehören, darf für niemanden
+   sonst beschreibbar sein (auch die übergeordneten Ordner nicht) und keine symbolischen Links
+   enthalten. `update.sh` lädt danach auch die Firewall neu.
    Einstellungen und Zugangsdaten bleiben erhalten. `--rollback` stellt das Programm wieder
    her, aber nicht eine ältere Version von python-fints.
 
@@ -132,4 +142,5 @@ Sie sind mit einem Schlüssel verschlüsselt, der fest in genau diesem Raspberry
 anderen Gerät nichts.
 
 Sichern lohnt sich nur für die gedruckten Auszüge (`/var/lib/auszugsdruck/gedruckt/`),
-falls Sie die PDF-Dateien aufheben möchten.
+falls Sie die PDF-Dateien aufheben möchten. Tun Sie das innerhalb von 90 Tagen; danach löscht
+die Box sie.
