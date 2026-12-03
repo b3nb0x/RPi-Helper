@@ -158,3 +158,34 @@ Agenten laufen nacheinander (jedes Modul baut auf dem vorigen auf).
 ## 7. Nicht im Umfang (bewusst)
 Hibiscus-Fallback als Code, selbst erzeugte Umsatzlisten, LED-Anzeige (nur Beispielskript + Doku), Partitionsverschlüsselung,
 Auto-Update über Internet, mehrere Banken gleichzeitig, HTTPS im LAN.
+
+## 8. Nachtrag beim Bau (03.12.2026)
+
+### Reihenfolge der Assistenten-Schritte: WLAN zuerst
+Im Hotspot-Modus hat die Box kein Internet und sieht den Haushaltsdrucker nicht (der WLAN-Chip
+kann nicht zuverlässig gleichzeitig Hotspot und Client sein). Deshalb:
+1. **Hotspot-Phase**: nur Schritt „WLAN“ (Scan-Liste + Passwort). Die Box testet die Verbindung
+   (Hotspot kurz aus → Client verbinden → IP merken → zurück in den Hotspot) und zeigt dann
+   „Verbunden! Weiter unter http://auszugsbox.local (oder http://<IP>)“. Falsches Passwort → Fehlermeldung, nochmal.
+   Danach endgültig umschalten; das Handy kehrt ins Haushalts-WLAN zurück.
+2. **Heimnetz-Phase** (unter `http://auszugsbox.local`, weiter im Setup-Modus): Bank → Zugang → TAN →
+   Drucker + Testseite → Admin-Passwort festlegen → erste Synchronisierung + Erfolgsmeldung.
+Ist beim Erststart schon ein LAN-Kabel mit Internet angeschlossen, entfällt die Hotspot-Phase.
+
+### Rechte-Trennung: Root-Helfer
+Der Assistent läuft als Benutzer `auszugsdruck` (Gruppe `lpadmin`, Port 80 über
+`AmbientCapabilities=CAP_NET_BIND_SERVICE`, Server: waitress). Alles, was Root braucht, geht über
+**`sudo -n /usr/local/lib/auszugsdruck/helper <aktion> [arg]`** (sudoers erlaubt nur dieses Skript, Modul 5):
+
+| Aktion | Wirkung |
+|---|---|
+| `wifi-scan` | JSON-Liste `[{"ssid","signal","security"}]` auf stdout (aus Cache, wenn Hotspot läuft) |
+| `wifi-test <ssid>` | PSK von stdin; Hotspot aus, verbinden, IP auf stdout, zurück in den Hotspot; Exit≠0 bei Fehler |
+| `wifi-connect <ssid>` | PSK von stdin; endgültig verbinden, Hotspot aus (NM-Verbindung „haushalt“) |
+| `hotspot-on` / `hotspot-off` | Hotspot „Auszugsbox-Setup“ an/aus |
+| `apply` | liest config.yaml: Timer-Zeitplan setzen, Timer + Path-Unit aktivieren, SSH gemäß `admin.ssh_enabled`, Setup-Flag löschen |
+| `setup-mode` | Setup-Flag `/var/lib/auszugsdruck/setup-mode` setzen + Hotspot an (Admin-Aktion „Assistent neu“) |
+| `reboot` | Neustart |
+
+Setup-Modus aktiv ⇔ keine `config.yaml` **oder** Datei `/var/lib/auszugsdruck/setup-mode` existiert.
+Die Konfigurationsdatei schreibt der Assistent selbst (`/etc/auszugsdruck/` gehört `root:auszugsdruck`, 0770).

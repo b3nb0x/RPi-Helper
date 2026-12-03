@@ -1,3 +1,4 @@
+import copy
 import re
 
 import yaml
@@ -14,7 +15,7 @@ DEFAULTS = {
 
 
 def _merge(base, over):
-    out = dict(base)
+    out = copy.deepcopy(base)  # callers mutate the result; DEFAULTS must stay untouched
     for k, v in over.items():
         out[k] = _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
     return out

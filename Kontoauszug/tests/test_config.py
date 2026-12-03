@@ -93,3 +93,10 @@ def test_malformed_config_raises_valueerror(tmp_path, text):
     p.write_text(text)
     with pytest.raises(ValueError):
         config.load(p)
+
+
+def test_defaults_not_mutated_by_callers(tmp_path):
+    p = tmp_path / "c.yaml"
+    p.write_text("version: 1\n")
+    config.load(p)["reset_button"]["gpio"] = 99
+    assert config.DEFAULTS["reset_button"]["gpio"] == 17
