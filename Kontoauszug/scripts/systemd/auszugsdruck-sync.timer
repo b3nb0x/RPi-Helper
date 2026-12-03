@@ -1,0 +1,11 @@
+[Unit]
+Description=Auszugsdruck: täglicher Abruf
+
+[Timer]
+# overridden by auszugsdruck-sync.timer.d/schedule.conf (helper apply)
+OnCalendar=*-*-* 08:30:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -100,3 +100,12 @@ def test_defaults_not_mutated_by_callers(tmp_path):
     p.write_text("version: 1\n")
     config.load(p)["reset_button"]["gpio"] = 99
     assert config.DEFAULTS["reset_button"]["gpio"] == 17
+
+
+def test_load_refuses_symlink(tmp_path):
+    real = tmp_path / "real.yaml"
+    real.write_text("version: 1\n")
+    link = tmp_path / "c.yaml"
+    link.symlink_to(real)
+    with pytest.raises(OSError):
+        config.load(link)

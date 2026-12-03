@@ -1,4 +1,5 @@
 import base64
+import os
 
 from fints.client import FinTS3PinTanClient
 
@@ -12,7 +13,9 @@ class ConfigError(ValueError):
 
 def make_client(cfg, secrets):
     bank = cfg["bank"]
-    if not bank.get("product_id"):
+    # The image ships the registered ID via product.env; a value in config.yaml wins.
+    product_id = bank.get("product_id") or os.environ.get("AUSZUGSDRUCK_PRODUCT_ID", "")
+    if not product_id:
         raise ConfigError("bank.product_id is empty: register a FinTS product ID first")
     state = secrets.get("fints_state")
     client = FinTS3PinTanClient(
@@ -22,7 +25,7 @@ def make_client(cfg, secrets):
         bank["fints_url"],
         customer_id=secrets.get("customer_id") or None,
         tan_medium=bank.get("tan_medium") or None,
-        product_id=bank["product_id"],
+        product_id=product_id,
         from_data=base64.b64decode(state) if state else None,
     )
     select_tan(client, cfg)

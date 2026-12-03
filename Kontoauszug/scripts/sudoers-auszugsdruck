@@ -1,0 +1,2 @@
+# Installed to /etc/sudoers.d/auszugsdruck (0440). Arguments are validated by the helper.
+auszugsdruck ALL=(root) NOPASSWD: /usr/local/lib/auszugsdruck/helper

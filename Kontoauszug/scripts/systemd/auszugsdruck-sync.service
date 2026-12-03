@@ -1,0 +1,21 @@
+[Unit]
+Description=Auszugsdruck: Kontoauszüge abrufen
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=auszugsdruck
+Group=auszugsdruck
+WorkingDirectory=/opt/auszugsdruck/app
+# AUSZUGSDRUCK_PRODUCT_ID, written by the image build
+EnvironmentFile=-/etc/auszugsdruck/product.env
+ExecStart=/opt/auszugsdruck/venv/bin/python -m sync.run
+# exit 2 = new TAN needed: reported in the status file, not a unit failure
+SuccessExitStatus=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# config is read-only here; no PrivateDevices: the OTP key is read via /dev/vcio
+ReadWritePaths=/var/lib/auszugsdruck

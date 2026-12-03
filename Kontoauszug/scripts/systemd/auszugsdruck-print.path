@@ -1,0 +1,12 @@
+[Unit]
+Description=Auszugsdruck: neue Auszüge in der Warteschlange
+
+[Path]
+# PathChanged, not DirectoryNotEmpty: with the printer offline the queue stays
+# non-empty and DirectoryNotEmpty would retrigger until the start limit is hit.
+# Files left behind are picked up by auszugsdruck-print-retry.timer.
+PathChanged=/var/lib/auszugsdruck/queue
+Unit=auszugsdruck-print.service
+
+[Install]
+WantedBy=multi-user.target

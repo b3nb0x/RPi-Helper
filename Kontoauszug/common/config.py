@@ -1,5 +1,7 @@
 import copy
+import os
 import re
+import stat
 
 import yaml
 
@@ -39,7 +41,7 @@ def _validate(cfg):
         raise ValueError("bank.blz must be 8 digits")
     schedule = cfg["sync"]["schedule"]
     # ends up in a systemd unit: allow only OnCalendar characters
-    if not isinstance(schedule, str) or not schedule.strip() or not _SCHEDULE.match(schedule):
+    if not isinstance(schedule, str) or not _SCHEDULE.fullmatch(schedule) or not schedule.strip():
         raise ValueError("sync.schedule must be a systemd OnCalendar expression")
     driver = cfg["printer"]["driver"]
     if not isinstance(driver, str) or not _DRIVER.match(driver):
@@ -52,7 +54,11 @@ def _validate(cfg):
 
 
 def load(path=None):
-    with open(path or paths.CONFIG) as f:
+    # The root helper reads this file from a group-writable dir: never follow a planted symlink.
+    fd = os.open(path or paths.CONFIG, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd) as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("config is not a regular file")
         raw = yaml.safe_load(f) or {}
     if not isinstance(raw, dict):
         raise ValueError("config must be a mapping")

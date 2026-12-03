@@ -124,6 +124,13 @@ def test_empty_product_id_is_clear_error():
         fints_client.make_client(_cfg(product_id=""), {"user_id": "u", "pin": "1"})
 
 
+def test_product_id_from_environment(monkeypatch):
+    monkeypatch.setenv("AUSZUGSDRUCK_PRODUCT_ID", "ENVID")
+    with patch.object(fints_client, "FinTS3PinTanClient") as cls:
+        fints_client.make_client(_cfg(product_id=""), {"user_id": "u", "pin": "1"})
+    assert cls.call_args.kwargs["product_id"] == "ENVID"
+
+
 def test_empty_product_id_status(setup):
     config.save(_cfg(product_id=""))
     assert run.main() == 1

@@ -1,0 +1,217 @@
+#!/bin/bash
+# Root helper for the assistant (PLAN.md section 8). Installed to
+# /usr/local/lib/auszugsdruck/helper; sudoers allows only this file, so every argument
+# is validated here. The WLAN password (PSK) comes on stdin only and is never logged.
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+export LC_ALL=C # byte semantics for length checks and character classes
+
+# Test hooks: honoured only when not running as root. Under sudo the environment is
+# reset anyway (env_reset); this check also covers a root shell with a dirty env.
+ROOT="" APP=/opt/auszugsdruck/app PY=/opt/auszugsdruck/venv/bin/python
+if [[ $EUID -ne 0 ]]; then
+	ROOT=${AUSZUGSDRUCK_ROOT:-}
+	APP=${AUSZUGSDRUCK_APP:-$APP}
+	PY=${AUSZUGSDRUCK_PYTHON:-$PY}
+else
+	PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fi
+STATE=$ROOT/var/lib/auszugsdruck # writable by the auszugsdruck user
+RUN_DIR=$ROOT/run/auszugsdruck   # root-owned: scan cache, hotspot-active marker
+NM_DIR=$ROOT/etc/NetworkManager/system-connections
+TIMER_DIR=$ROOT/etc/systemd/system/auszugsdruck-sync.timer.d
+HOME_CON=haushalt
+
+# shellcheck source=hotspot.sh
+# shellcheck source-path=SCRIPTDIR source=hotspot.sh
+. "$(dirname "$(readlink -f "$0")")/hotspot.sh"
+
+die() { echo "helper: $2" >&2; exit "$1"; }
+
+# $STATE belongs to the unprivileged user: never follow a symlink planted there
+set_flag() { # content: who asked (admin | button), read by the assistant
+	mkdir -p "$STATE" # its parent /var/lib is root-owned
+	rm -f "$STATE/setup-mode"
+	(set -C && printf '%s\n' "$1" >"$STATE/setup-mode")
+}
+
+valid_ssid() { # 1-32 bytes, no control characters, no leading "-" (UTF-8 allowed)
+	[[ ${#1} -ge 1 && ${#1} -le 32 && $1 != -* && $1 != *[[:cntrl:]]* ]]
+}
+
+read_psk() { # sets PSK; 8-63 printable ASCII or 64 hex digits
+	PSK=""
+	IFS= read -r PSK || [[ -n $PSK ]] || die 65 "no password on stdin"
+	[[ $PSK =~ ^[[:print:]]{8,63}$ || $PSK =~ ^[0-9A-Fa-f]{64}$ ]] || die 65 "invalid password"
+}
+
+keyfile_escape() { # GKeyFile string escaping: backslash, leading and trailing space
+	local s=${1//\\/\\\\}
+	[[ $s == " "* ]] && s="\\s${s:1}"
+	[[ $s == *" " ]] && s="${s%" "}\\s"
+	printf '%s' "$s"
+}
+
+# The PSK must stay off every process's argv (visible in /proc to all users), so
+# `nmcli ... wifi-sec.psk <psk>` is out. We write the NetworkManager keyfile ourselves
+# (umask 077, rename into place) and let NM reload it. The profile then also survives
+# reboots, which a one-off `nmcli connection up ... passwd-file` would not give us.
+# shortcut: key-mgmt wpa-psk only (WPA2 and WPA2/WPA3 mixed), WPA3-only routers need sae.
+write_profile() { # ssid psk autoconnect(true|false)
+	local ssid_bytes tmp
+	# SSID as byte list: no escaping questions for ";", "\" or UTF-8
+	ssid_bytes=$(printf '%s' "$1" | od -An -v -tu1 | xargs | tr ' ' ';')
+	mkdir -p "$NM_DIR"
+	tmp=$(umask 077 && mktemp "$NM_DIR/.$HOME_CON.XXXXXX") # NM ignores dotfiles
+	cat >"$tmp" <<-EOF
+		[connection]
+		id=$HOME_CON
+		uuid=$(cat /proc/sys/kernel/random/uuid)
+		type=wifi
+		autoconnect=$3
+
+		[wifi]
+		mode=infrastructure
+		ssid=$ssid_bytes;
+
+		[wifi-security]
+		key-mgmt=wpa-psk
+		psk=$(keyfile_escape "$2")
+
+		[ipv4]
+		method=auto
+
+		[ipv6]
+		method=auto
+	EOF
+	mv -f "$tmp" "$NM_DIR/$HOME_CON.nmconnection"
+	nmcli connection reload
+}
+
+home_ip() {
+	local ip
+	ip=$(nmcli -g IP4.ADDRESS connection show "$HOME_CON") # regex below takes line 1
+	[[ $ip =~ ^([0-9.]+)/ ]] && printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+# nmcli -t escapes ":" and "\" with a backslash; parse that properly in Python.
+SCAN_PY='
+import json, sys
+sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+best = {}
+for line in sys.stdin.read().splitlines():
+    f, esc = [""], False
+    for ch in line:
+        if esc:
+            f[-1] += ch
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            f.append("")
+        else:
+            f[-1] += ch
+    if len(f) != 3 or not f[0] or f[0] == sys.argv[1]:
+        continue
+    sig = int(f[1]) if f[1].isdigit() else 0
+    if sig > best.get(f[0], {}).get("signal", -1):
+        best[f[0]] = {"ssid": f[0], "signal": sig, "security": f[2]}
+print(json.dumps(sorted(best.values(), key=lambda n: -n["signal"]), ensure_ascii=False))
+'
+
+wifi_scan() {
+	local cache=$RUN_DIR/wifi-scan.json json tmp
+	# While the hotspot runs the radio cannot scan reliably: use the list from boot.
+	if hotspot_active; then
+		cat "$cache" 2>/dev/null || echo "[]"
+		return
+	fi
+	json=$(nmcli -t -f SSID,SIGNAL,SECURITY device wifi list --rescan yes |
+		python3 -I -c "$SCAN_PY" "$HOTSPOT_SSID")
+	install -d -m 0755 "$RUN_DIR"
+	tmp=$(mktemp "$cache.XXXXXX")
+	printf '%s\n' "$json" >"$tmp"
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$cache"
+	printf '%s\n' "$json"
+}
+
+wifi_test() {
+	local ip="" rc=1
+	write_profile "$1" "$PSK" false
+	hotspot_off
+	if nmcli -w 40 connection up "$HOME_CON" >/dev/null 2>&1 && ip=$(home_ip); then
+		rc=0
+	fi
+	nmcli connection down "$HOME_CON" >/dev/null 2>&1 || true
+	hotspot_on
+	[[ $rc -eq 0 ]] || die 1 "connection failed"
+	printf '%s\n' "$ip"
+}
+
+wifi_connect() {
+	write_profile "$1" "$PSK" true
+	hotspot_off
+	if ! nmcli -w 40 connection up "$HOME_CON" >/dev/null 2>&1; then
+		hotspot_on || true # keep the box reachable for another try
+		die 1 "connection failed"
+	fi
+	home_ip || true
+}
+
+apply() {
+	local out ssh schedule tmp
+	# common.config validates the whole file; ssh flag on line 1, schedule after it
+	out=$(cd "$APP" && "$PY" -I -c 'import sys; sys.path.insert(0, ".")
+from common import config
+c = config.load()
+print("yes" if c["admin"]["ssh_enabled"] else "no")
+print(c["sync"]["schedule"])' 2>/dev/null) || die 1 "config.yaml is invalid"
+	ssh=${out%%$'\n'*}
+	schedule=${out#*$'\n'}
+	# second line of defence: this string goes into a unit file
+	[[ $schedule =~ ^[A-Za-z0-9\ *:,/.~_-]+$ ]] || die 65 "invalid schedule"
+	systemd-analyze calendar "$schedule" >/dev/null 2>&1 || die 65 "invalid schedule"
+
+	mkdir -p "$TIMER_DIR"
+	tmp=$(mktemp "$TIMER_DIR/.schedule.XXXXXX")
+	printf '[Timer]\nOnCalendar=\nOnCalendar=%s\n' "$schedule" >"$tmp"
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$TIMER_DIR/schedule.conf"
+	systemctl daemon-reload
+	systemctl enable --now auszugsdruck-sync.timer auszugsdruck-print.path \
+		auszugsdruck-print-retry.timer
+	if ! systemctl cat ssh.service >/dev/null 2>&1; then
+		[[ $ssh == no ]] || echo "helper: ssh.service not installed" >&2
+	elif [[ $ssh == yes ]]; then
+		systemctl enable --now ssh.service
+	else
+		systemctl disable --now ssh.service
+	fi
+	rm -f "$STATE/setup-mode"
+	hotspot_off
+}
+
+[[ $# -ge 1 ]] || die 64 "usage: helper <action> [arg]"
+action=$1
+shift
+case $action in
+wifi-test | wifi-connect)
+	[[ $# -eq 1 ]] || die 64 "usage: helper $action <ssid>"
+	valid_ssid "$1" || die 65 "invalid SSID"
+	read_psk
+	"${action/-/_}" "$1"
+	;;
+wifi-scan | hotspot-on | hotspot-off | apply | setup-mode | reboot)
+	[[ $# -eq 0 ]] || die 64 "$action takes no arguments"
+	case $action in
+	wifi-scan) wifi_scan ;;
+	hotspot-on) hotspot_on ;;
+	hotspot-off) hotspot_off ;;
+	apply) apply ;;
+	setup-mode) set_flag admin && hotspot_on ;;
+	reboot) systemctl reboot ;;
+	esac
+	;;
+*) die 64 "unknown action" ;;
+esac

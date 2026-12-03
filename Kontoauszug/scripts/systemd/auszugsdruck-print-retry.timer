@@ -1,0 +1,10 @@
+[Unit]
+Description=Auszugsdruck: Druck erneut versuchen
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Unit=auszugsdruck-print.service
+
+[Install]
+WantedBy=timers.target

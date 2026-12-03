@@ -18,7 +18,8 @@ NONCE_LEN = 12
 def _otp_key():
     try:
         out = subprocess.run(
-            ["rpi-otp-private-key", "-b"], capture_output=True, text=True, check=True
+            # default output is hex; -b would print raw bytes
+            ["rpi-otp-private-key"], capture_output=True, text=True, check=True
         ).stdout
         key = bytes.fromhex(out.strip())
     except (OSError, subprocess.CalledProcessError, ValueError):

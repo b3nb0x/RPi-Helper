@@ -1,0 +1,15 @@
+[Unit]
+Description=Auszugsdruck: Warteschlange drucken
+# started by the .path unit and the retry timer: one unit, so runs never overlap
+
+[Service]
+Type=oneshot
+User=auszugsdruck
+Group=auszugsdruck
+WorkingDirectory=/opt/auszugsdruck/app
+ExecStart=/opt/auszugsdruck/venv/bin/python -m printer.run
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/auszugsdruck

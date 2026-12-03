@@ -1,0 +1,13 @@
+[Unit]
+Description=Auszugsdruck: Start-Prüfung (OTP-Schlüssel, Reset-Taste, Setup-Hotspot)
+After=NetworkManager.service
+Wants=NetworkManager.service
+Before=auszugsdruck-assistant.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/auszugsdruck/app/scripts/firstboot.sh
+TimeoutStartSec=3min
+
+[Install]
+WantedBy=multi-user.target
