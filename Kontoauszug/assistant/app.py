@@ -430,7 +430,8 @@ def step_wlan(w, p):
         errors = {}
         if not ssid or len(ssid.encode()) > 32:
             errors["ssid"] = "Bitte wählen Sie Ihr WLAN aus."
-        if psk and not 8 <= len(psk) <= 63:
+        # shortcut: WPA2 networks only (the helper writes wpa-psk profiles), no open WLANs
+        if not (8 <= len(psk) <= 63 or re.fullmatch(r"[0-9A-Fa-f]{64}", psk)):
             errors["psk"] = "Ein WLAN-Passwort hat 8 bis 63 Zeichen."
         if not errors and throttled(w, "wifi-test"):
             errors["psk"] = "Bitte warten Sie einen Moment und versuchen Sie es dann noch einmal."

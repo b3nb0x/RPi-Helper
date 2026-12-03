@@ -22,8 +22,8 @@ case "$(basename "$0") $*" in
   "nmcli -t -f NAME connection show --active") printf '%s\\n' "${STUB_ACTIVE:-}" ;;
   "nmcli -t -f SSID,SIGNAL,SECURITY device wifi list --rescan yes")
     printf '%s\\n' 'Haus\\:WLAN:70:WPA2' 'Haus\\:WLAN:40:WPA2' 'Auszugsbox-Setup:99:' ':20:WPA2' ;;
-  "nmcli -g IP4.ADDRESS connection show haushalt") echo "192.168.1.5/24" ;;
-  "nmcli -w 40 connection up haushalt") [[ -z ${STUB_FAIL_UP:-} ]] ;;
+  "nmcli -g IP4.ADDRESS connection show haushalt"*) echo "192.168.1.5/24" ;;
+  "nmcli -w 40 connection up haushalt"*) [[ -z ${STUB_FAIL_UP:-} ]] ;;
   "systemctl cat ssh.service") [[ -z ${STUB_NO_SSH:-} ]] ;;
 esac
 """
@@ -98,10 +98,25 @@ def test_wifi_test_keeps_psk_off_argv(helper, tmp_path):
     assert r.stdout.strip() == "192.168.1.5"
     assert PSK not in r.log and "geheim" not in r.log
     assert "nmcli -w 30 connection up auszugsbox-setup" in r.log.splitlines()[-1]
+    assert "connection up haushalt-test" in r.log
+
+
+def test_wifi_test_never_touches_home_profile(helper, tmp_path):
+    nm = tmp_path / "etc/NetworkManager/system-connections"
+    nm.mkdir(parents=True)
+    (nm / "haushalt.nmconnection").write_text("working profile")
+    helper("wifi-test", "Anderes", stdin=PSK)
+    helper("wifi-test", "Anderes", stdin=PSK, STUB_FAIL_UP="1")
+    assert (nm / "haushalt.nmconnection").read_text() == "working profile"
+    assert not (nm / "haushalt-test.nmconnection").exists()
+
+
+def test_keyfile_format(helper, tmp_path):
+    assert helper("wifi-connect", "Haus;WLAN ä", stdin=PSK + "\n").returncode == 0
     keyfile = tmp_path / "etc/NetworkManager/system-connections/haushalt.nmconnection"
     assert stat.S_IMODE(keyfile.stat().st_mode) == 0o600
     text = keyfile.read_text()
-    assert f"psk={PSK}\n" in text and "autoconnect=false" in text
+    assert f"psk={PSK}\n" in text and "autoconnect=true" in text
     ssid = bytes(int(b) for b in text.split("ssid=")[1].split("\n")[0].strip(";").split(";"))
     assert ssid.decode() == "Haus;WLAN ä"
 

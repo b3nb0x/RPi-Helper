@@ -57,15 +57,15 @@ keyfile_escape() { # GKeyFile string escaping: backslash, leading and trailing s
 # (umask 077, rename into place) and let NM reload it. The profile then also survives
 # reboots, which a one-off `nmcli connection up ... passwd-file` would not give us.
 # shortcut: key-mgmt wpa-psk only (WPA2 and WPA2/WPA3 mixed), WPA3-only routers need sae.
-write_profile() { # ssid psk autoconnect(true|false)
-	local ssid_bytes tmp
+write_profile() { # ssid psk autoconnect(true|false) [connection-id]
+	local ssid_bytes tmp con=${4:-$HOME_CON}
 	# SSID as byte list: no escaping questions for ";", "\" or UTF-8
 	ssid_bytes=$(printf '%s' "$1" | od -An -v -tu1 | xargs | tr ' ' ';')
 	mkdir -p "$NM_DIR"
-	tmp=$(umask 077 && mktemp "$NM_DIR/.$HOME_CON.XXXXXX") # NM ignores dotfiles
+	tmp=$(umask 077 && mktemp "$NM_DIR/.$con.XXXXXX") # NM ignores dotfiles
 	cat >"$tmp" <<-EOF
 		[connection]
-		id=$HOME_CON
+		id=$con
 		uuid=$(cat /proc/sys/kernel/random/uuid)
 		type=wifi
 		autoconnect=$3
@@ -84,13 +84,13 @@ write_profile() { # ssid psk autoconnect(true|false)
 		[ipv6]
 		method=auto
 	EOF
-	mv -f "$tmp" "$NM_DIR/$HOME_CON.nmconnection"
+	mv -f "$tmp" "$NM_DIR/$con.nmconnection"
 	nmcli connection reload
 }
 
-home_ip() {
+home_ip() { # [connection-id]
 	local ip
-	ip=$(nmcli -g IP4.ADDRESS connection show "$HOME_CON") # regex below takes line 1
+	ip=$(nmcli -g IP4.ADDRESS connection show "${1:-$HOME_CON}") # regex below takes line 1
 	[[ $ip =~ ^([0-9.]+)/ ]] && printf '%s\n' "${BASH_REMATCH[1]}"
 }
 
@@ -137,13 +137,16 @@ wifi_scan() {
 }
 
 wifi_test() {
-	local ip="" rc=1
-	write_profile "$1" "$PSK" false
+	# Separate profile: a failed or abandoned test must never replace a working home profile.
+	local ip="" rc=1 con=$HOME_CON-test
+	write_profile "$1" "$PSK" false "$con"
 	hotspot_off
-	if nmcli -w 40 connection up "$HOME_CON" >/dev/null 2>&1 && ip=$(home_ip); then
+	if nmcli -w 40 connection up "$con" >/dev/null 2>&1 && ip=$(home_ip "$con"); then
 		rc=0
 	fi
-	nmcli connection down "$HOME_CON" >/dev/null 2>&1 || true
+	nmcli connection down "$con" >/dev/null 2>&1 || true
+	rm -f "$NM_DIR/$con.nmconnection"
+	nmcli connection reload || true
 	hotspot_on
 	[[ $rc -eq 0 ]] || die 1 "connection failed"
 	printf '%s\n' "$ip"

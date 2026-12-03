@@ -49,6 +49,11 @@ mkdir -p "$APP.new"
 cp -a "$SRC/common" "$SRC/sync" "$SRC/printer" "$SRC/assistant" "$SRC/scripts" \
 	"$SRC/pyproject.toml" "$APP.new/"
 find "$APP.new" -name __pycache__ -prune -exec rm -rf {} +
+# blz.csv is generated at image build: a plain git checkout has none, keep the installed one
+if [[ ! -e $APP.new/assistant/data/blz.csv && -e $APP/assistant/data/blz.csv ]]; then
+	mkdir -p "$APP.new/assistant/data"
+	cp -a "$APP/assistant/data/blz.csv" "$APP.new/assistant/data/"
+fi
 chown -R root:root "$APP.new"
 chmod -R go-w "$APP.new"
 if [[ -d $APP ]]; then

@@ -44,6 +44,13 @@ if (cd "$APP" && "$PY" scripts/reset-button.py); then
 	reset=yes
 fi
 
+# Same rule as the assistant: an "admin"/"wizard" flag older than 2 h is stale.
+if [[ -f $STATE/setup-mode && ! -L $STATE/setup-mode ]] &&
+	[[ $(head -c 16 "$STATE/setup-mode") != button* ]] &&
+	[[ -n $(find "$STATE/setup-mode" -mmin +120) ]]; then
+	rm -f "$STATE/setup-mode"
+fi
+
 [[ ! -e $CONFIG || -e $STATE/setup-mode ]] || exit 0 # normal operation
 
 # Ethernet or a known WLAN with internet: setup continues at http://auszugsbox.local
