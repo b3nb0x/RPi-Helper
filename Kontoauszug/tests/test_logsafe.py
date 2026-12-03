@@ -68,3 +68,20 @@ def test_setup_logging_filters_third_party_loggers(capsys):
         assert "5555" not in err and "777777" not in err and "pin***" in err
     finally:
         root.handlers[:] = before
+
+
+def test_fints_and_urllib3_debug_not_emitted(capfd):
+    root = logging.getLogger()
+    saved = root.handlers[:], root.level
+    root.handlers.clear()
+    try:
+        logsafe.setup_logging("t")
+        logging.getLogger("fints.connection").debug("Sending HNSHA pin=987654")
+        logging.getLogger("urllib3.connectionpool").debug("POST secret987654")
+        logging.getLogger("fints.connection").warning("fine")
+    finally:
+        root.handlers[:], root.level = saved
+        logging.getLogger("fints").setLevel(logging.NOTSET)
+        logging.getLogger("urllib3").setLevel(logging.NOTSET)
+    err = capfd.readouterr().err
+    assert "987654" not in err and "fine" in err

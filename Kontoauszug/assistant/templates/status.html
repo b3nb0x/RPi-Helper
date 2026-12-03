@@ -6,7 +6,8 @@
   <p class="label">{% if level == "ok" %}<span aria-hidden="true">✓</span> Alles in Ordnung{% elif level == "warn" %}<span aria-hidden="true">!</span> Bitte beachten{% else %}<span aria-hidden="true">✗</span> Störung{% endif %}</p>
   <p class="state" id="zustand">{{ message }}</p>
 </section>
-<dl class="facts">
+{% if weak_key %}<p class="card warn">Hinweis für die Vertrauensperson: Die Box nutzt einen Ersatzschlüssel statt des Geräteschlüssels. Die Zugangsdaten sind dadurch weniger gut geschützt.</p>
+{% endif %}<dl class="facts">
   <dt>Letzter Abruf bei der Bank</dt><dd>{{ last_sync }}</dd>
   <dt>Zuletzt gedruckt</dt><dd>{{ last_print }}</dd>
   <dt>Warten auf Druck</dt><dd>{{ queued }} {% if queued == 1 %}Auszug{% else %}Auszüge{% endif %}</dd>

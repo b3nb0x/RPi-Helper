@@ -26,6 +26,9 @@ from common.logsafe import setup_logging
 from sync import fints_client, lock, store
 
 log = logging.getLogger("sync")
+# Banks list 12-24 months of statements; the first run must not print them all. Only the newest
+# FIRST_RUN_STATEMENTS per account are fetched, older ones are just marked as processed.
+FIRST_RUN_STATEMENTS = 2
 NO_STATEMENTS = "Ihre Bank bietet keine elektronischen Kontoauszüge an"
 
 
@@ -49,13 +52,22 @@ def _result(value, per_statement=False):
 
 def _fetch_account(client, account, queue):
     new = skipped = 0
-    for st in _result(client.get_statements(account)) or []:
+    # HKEKA needs a year; if the bank omits it, guess the current one.
+    statements = _result(client.get_statements(account)) or []
+    listed = [(st, st.year or datetime.now().year) for st in statements
+              if st.collection_possible is not False]
+    old = set()
+    if listed and not store.has_account(account.iban):
+        listed.sort(key=lambda x: (x[1], x[0].statement_number))
+        for st, year in listed[:-FIRST_RUN_STATEMENTS]:
+            sid = store.statement_id(account.iban, year, st.statement_number)
+            store.mark_fetched(sid, account.iban, f"{year}-{st.statement_number:03d}")
+            old.add(sid)
+    for st, year in listed:
         number = st.statement_number
-        if st.collection_possible is False:
-            continue
-        # HKEKA needs a year; if the bank omits it, guess the current one.
-        year = st.year or datetime.now().year
         sid = store.statement_id(account.iban, year, number)
+        if sid in old:
+            continue
         if store.is_processed(sid):
             continue
         try:
@@ -68,7 +80,10 @@ def _fetch_account(client, account, queue):
             log.warning("statement %s/%s not fetched", year, number)
             skipped += st.year is None
             continue
-        year = getattr(hieka, "statement_year", None) or year
+        try:
+            year = hieka.statement_year or year
+        except AttributeError:  # not every HIEKA version carries the year
+            pass
         name = f"{year}-{number:03d}_{sid[:12]}.pdf"
         # atomic.write uses a temp name without .pdf, so the print unit never sees half files
         atomic.write(queue / name, hieka.data, 0o640)

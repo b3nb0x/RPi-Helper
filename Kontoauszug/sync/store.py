@@ -31,6 +31,12 @@ def is_processed(id):
         return conn.execute("SELECT 1 FROM processed WHERE id=?", (id,)).fetchone() is not None
 
 
+def has_account(iban):
+    with closing(_connect()) as conn:
+        row = conn.execute("SELECT 1 FROM processed WHERE account=?", (iban,)).fetchone()
+        return row is not None
+
+
 def mark_fetched(id, account, period):
     with closing(_connect()) as conn, conn:
         conn.execute(

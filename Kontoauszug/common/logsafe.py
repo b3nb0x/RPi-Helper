@@ -33,4 +33,6 @@ def setup_logging(name):
         handler.setFormatter(logging.Formatter("%(name)s %(levelname)s %(message)s"))
         root.addHandler(handler)
         root.setLevel(logging.INFO)
+    for noisy in ("fints", "urllib3"):  # python-fints logs whole messages, PIN included, at DEBUG
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     return logging.getLogger(name)

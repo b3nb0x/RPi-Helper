@@ -36,7 +36,7 @@ def env(monkeypatch):
     monkeypatch.setattr(appmod, "SWITCH_DELAY", 0)
     monkeypatch.setattr(appmod, "THROTTLE", 0)
     # keep the real secrets crypto, but never ask the Pi's OTP
-    monkeypatch.setattr(secrets_store, "_otp_key", lambda: None)
+    monkeypatch.setattr(secrets_store, "_device_key", lambda: None)
 
 
 @pytest.fixture
@@ -400,7 +400,7 @@ def test_wizard_happy_path(helper, bank, printers, monkeypatch, caplog):
     page = post("/schritt/drucker", ok="1")
     assert "Passwort für die Vertrauensperson" in page
     page = post("/schritt/passwort", pw="kurz", pw2="kurz")
-    assert "mindestens 8 Zeichen" in page and 'aria-invalid="true"' in page
+    assert "mindestens 10 Zeichen" in page and 'aria-invalid="true"' in page
     page = post("/schritt/passwort", pw="lang-genug", pw2="lang-genug")
     assert "Fast geschafft" in page and "Schritt 7 von 7" in page
     page = post("/schritt/fertig")
@@ -522,7 +522,7 @@ def test_first_sync_needs_tan_goes_back(helper, bank, printers, monkeypatch):
     c.get("/schritt/drucker")
     c.post("/schritt/drucker", data={"csrf": token, "printer": "0"})
     c.post("/schritt/drucker", data={"csrf": token, "ok": "1"})
-    c.post("/schritt/passwort", data={"csrf": token, "pw": "abcdefgh", "pw2": "abcdefgh"})
+    c.post("/schritt/passwort", data={"csrf": token, "pw": "abcdefghij", "pw2": "abcdefghij"})
     c.post("/schritt/fertig", data={"csrf": token})
     page = wait(c, "/schritt/fertig", "Einen Moment").get_data(as_text=True)
     assert "Die Bank möchte eine TAN" in page
@@ -673,3 +673,107 @@ def test_error_focus_and_title(bank):
                   ).get_data(as_text=True)
     assert "<title>Fehler: " in page
     assert re.search(r'id="pw" name="pw"[^>]*autofocus', page) and page.count("autofocus") == 1
+
+
+def test_blz_skips_bank_without_valid_url(tmp_path, monkeypatch):
+    csv = tmp_path / "b.csv"
+    csv.write_text("blz;name;bic;fints_url\n12345678;Evil;X;https://10.0.0.1/fints\n"
+                   "87654321;Evil2;X;https://user:pw@a.example/\n")
+    monkeypatch.setenv("AUSZUGSDRUCK_BLZ_CSV", str(csv))
+    for code in ("12345678", "87654321"):
+        with pytest.raises(blz.BlzError, match="keinen automatischen Abruf"):
+            blz.resolve(code)
+
+
+def test_status_page_warns_about_fallback_key(root, monkeypatch):
+    write_config()
+    assert "Ersatzschlüssel" in client().get("/").get_data(as_text=True)
+    monkeypatch.setattr(secrets_store, "_device_key", lambda: b"x" * 32)
+    assert "Ersatzschlüssel" not in client().get("/").get_data(as_text=True)
+
+
+# ---------- security round ----------
+
+def test_button_flag_expires_after_24h():
+    write_config()
+    set_flag("button", age=appmod.BUTTON_FLAG_MAX_AGE + 60)
+    assert appmod.setup_flag() is None
+    set_flag("button", age=appmod.BUTTON_FLAG_MAX_AGE - 3600)
+    assert appmod.setup_flag() == "button"
+
+
+def test_hotspot_does_not_bypass_admin_password(hotspot):
+    write_config()
+    set_flag("admin")
+    c = client("http://10.42.0.1", **HOTSPOT)
+    for url in ("/", "/schritt/wlan"):
+        r = c.get(url, follow_redirects=True)
+        assert "Anmelden" in r.get_data(as_text=True), url
+
+
+def test_hotspot_with_button_flag_is_open(helper, hotspot):
+    write_config()
+    set_flag("button")
+    r = client("http://10.42.0.1", **HOTSPOT).get("/schritt/wlan")
+    assert r.status_code == 200
+
+
+def test_needs_admin_fails_closed_on_unreadable_config(root):
+    paths.CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    app = appmod.create_app()
+    with app.test_request_context():
+        assert not appmod.needs_admin()  # no config file: first install
+        paths.CONFIG.write_text("version: [unclosed")
+        assert appmod.needs_admin()
+
+
+def test_admin_wizard_in_lan_starts_at_bank_step(helper):
+    write_config()
+    set_flag("admin")  # what the helper's setup-mode action leaves behind
+    c = client()
+    assert c.get("/").headers["Location"].endswith("/admin")
+    login(c)
+    assert c.get("/").headers["Location"].endswith("/schritt/bank")
+
+
+def test_eviction_spares_busy_wizards_and_refuses_when_all_busy(monkeypatch):
+    monkeypatch.setattr(appmod, "MAX_WIZARDS", 3)
+    app = appmod.create_app()
+    now = time.time()
+    app.wizards.update({
+        "tan": {"seen": now - 300, "challenge": {"x": 1}},
+        "job": {"seen": now - 200, "job": {"done": False}},
+        "idle": {"seen": now - 100},
+    })
+    c = app.test_client()
+    assert c.get("/", base_url="http://auszugsbox.local").status_code == 302
+    assert "idle" not in app.wizards and {"tan", "job"} <= set(app.wizards)
+    app.wizards.update({k: dict(v, seen=now) for k, v in app.wizards.items()})
+    for w in app.wizards.values():
+        w["challenge"] = {"x": 1}
+    r = app.test_client().get("/", base_url="http://auszugsbox.local")
+    assert r.status_code == 503 and "gerade beschäftigt" in r.get_data(as_text=True)
+    assert len(app.wizards) == 3
+
+
+def test_background_prune_expires_secrets_without_requests(monkeypatch):
+    app = appmod.create_app()
+    app.wizards["a"] = {"seen": time.time() - appmod.SECRET_TTL - 1, "secrets": {"pin": "1"}}
+    app.wizards["b"] = {"seen": time.time(), "secrets": {"pin": "1"}}
+    monkeypatch.setattr(appmod, "PRUNE_EVERY", 3600)  # do not leave a fast timer behind
+    appmod.prune_forever(app)
+    assert list(app.wizards) == ["b"]
+
+
+def test_creds_mode_wrong_pin_without_old_secrets_deletes_saved(bank):
+    from fints.exceptions import FinTSClientPINError
+    secrets_store.save({"user_id": "u", "pin": "1"})
+    app = appmod.create_app()
+
+    def bad():
+        raise FinTSClientPINError("x")
+
+    with app.test_request_context():
+        w = {"mode": "creds", "secrets": {"pin": "1"}}
+        _, resp = appmod.bank_call(w, appmod.progress(w, "tan"), bad)
+    assert resp and not paths.SECRETS.exists()

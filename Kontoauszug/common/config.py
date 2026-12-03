@@ -1,7 +1,9 @@
 import copy
+import ipaddress
 import os
 import re
 import stat
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -27,6 +29,28 @@ _SCHEDULE = re.compile(r"^[\w *:,/.~-]+$")
 _DRIVER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 
 
+def validate_fints_url(url):
+    """The PIN is sent to this URL: accept only a plain https URL of a public host name."""
+    if not isinstance(url, str) or not url.isascii() or re.search(r"[\s\x00-\x1f\x7f]", url):
+        raise ValueError("fints_url is invalid")
+    try:
+        u = urlsplit(url)
+        host, port = u.hostname, u.port
+    except ValueError:
+        raise ValueError("fints_url is invalid") from None
+    if u.scheme != "https" or not host or "@" in u.netloc or u.query or u.fragment \
+            or "?" in url or "#" in url or port not in (None, 443):
+        raise ValueError("fints_url must be a plain https URL")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("fints_url must not be an IP address")
+    if host == "localhost" or host.endswith((".local", ".localhost")) or "." not in host.strip("."):
+        raise ValueError("fints_url must be a public host name")
+
+
 def _validate(cfg):
     if not isinstance(cfg, dict):
         raise ValueError("config must be a mapping")
@@ -39,6 +63,8 @@ def _validate(cfg):
     if blz is not None and not (isinstance(blz, str) and blz.isascii() and blz.isdigit()
                                 and len(blz) == 8):
         raise ValueError("bank.blz must be 8 digits")
+    if cfg.get("bank", {}).get("fints_url") is not None:
+        validate_fints_url(cfg["bank"]["fints_url"])
     schedule = cfg["sync"]["schedule"]
     # ends up in a systemd unit: allow only OnCalendar characters
     if not isinstance(schedule, str) or not _SCHEDULE.fullmatch(schedule) or not schedule.strip():
@@ -59,7 +85,10 @@ def load(path=None):
     with os.fdopen(fd) as f:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("config is not a regular file")
-        raw = yaml.safe_load(f) or {}
+        try:
+            raw = yaml.safe_load(f) or {}
+        except yaml.YAMLError:
+            raise ValueError("config is not valid YAML") from None
     if not isinstance(raw, dict):
         raise ValueError("config must be a mapping")
     for k, v in raw.items():

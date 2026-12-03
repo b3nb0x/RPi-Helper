@@ -50,6 +50,8 @@ WIZARD_TTL = 60 * 60      # abandoned wizards are forgotten
 SECRET_TTL = 15 * 60      # ... sooner while a PIN or WLAN password is in memory
 MAX_WIZARDS, PRUNE_EVERY = 20, 60
 FLAG_MAX_AGE = 2 * 60 * 60  # a stale setup flag must not keep the box open forever
+BUTTON_FLAG_MAX_AGE = 24 * 60 * 60  # GPIO flag: help may take a day, not forever
+MIN_PASSWORD = 10
 THROTTLE = 10             # seconds between WLAN scans/tests and printer searches per wizard
 ADMIN_IDLE, ADMIN_MAX = 15 * 60, 2 * 60 * 60
 GLOBAL_FAILS = 50         # failed logins per hour from all addresses together
@@ -71,13 +73,14 @@ def flag_path():
 
 def setup_flag():
     """Content of the setup flag ("button" = GPIO reset at boot, "admin" = admin action), or
-    None. A non-button flag older than FLAG_MAX_AGE is ignored."""
+    None. A flag older than FLAG_MAX_AGE (button: BUTTON_FLAG_MAX_AGE) is ignored."""
     try:
         content = flag_path().read_text().strip()
         age = time.time() - flag_path().stat().st_mtime
     except OSError:
         return None
-    return content if content == "button" or age < FLAG_MAX_AGE else None
+    return content if age < (BUTTON_FLAG_MAX_AGE if content == "button" else FLAG_MAX_AGE) \
+        else None
 
 
 def setup_mode():
@@ -100,13 +103,16 @@ def hotspot_phase():
 
 def needs_admin():
     """Re-running the assistant on a configured box must not hand it to anyone on the LAN:
-    only physical presence (GPIO reset) or the admin password opens it."""
-    if hotspot_phase() or setup_flag() == "button":
+    only physical presence (GPIO reset) or the admin password opens it. The hotspot is no
+    exception: someone in radio range must not re-point the box to their own WLAN."""
+    if setup_flag() == "button":
         return False
     try:
         return bool(config.load()["admin"].get("password_hash"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return False
+    except (OSError, ValueError):
+        return True  # unreadable config: fail closed
 
 
 def is_admin():
@@ -147,6 +153,23 @@ def prune(store, now):
             w["expired"] = True
 
 
+class TooBusy(Exception):
+    pass
+
+
+def is_busy(w):
+    return bool(w.get("fints") or w.get("challenge") or (w.get("job") and not w["job"]["done"]))
+
+
+def prune_forever(app):
+    """Expire PINs and WLAN passwords even if nobody sends a request."""
+    with app.lock:
+        prune(app.wizards, time.time())
+    timer = threading.Timer(PRUNE_EVERY, prune_forever, (app,))
+    timer.daemon = True
+    timer.start()
+
+
 def wizard(create=True):
     app, now = current_app, time.time()
     with app.lock:
@@ -161,8 +184,11 @@ def wizard(create=True):
             del store[session["wid"]]
             w = None
         if w is None and create:
-            while len(store) >= MAX_WIZARDS:  # evict the least recently used
-                del store[min(store, key=lambda k: store[k]["seen"])]
+            while len(store) >= MAX_WIZARDS:  # evict the least recently used idle wizard
+                idle = [k for k in store if not is_busy(store[k])]
+                if not idle:
+                    raise TooBusy
+                del store[min(idle, key=lambda k: store[k]["seen"])]
             session["wid"] = pysecrets.token_urlsafe(24)
             w = store[session["wid"]] = {"mode": "setup", "reached": 1}
         if w is not None:
@@ -316,6 +342,11 @@ def headers(resp):
     return resp
 
 
+@bp.app_errorhandler(TooBusy)
+def too_busy(e):
+    return msg("Bitte kurz warten", BUSY, links=[("/", "Zur Startseite")], code=503)
+
+
 @bp.app_errorhandler(404)
 def not_found(e):
     if setup_mode():  # captive portal: every probe URL and unknown path leads to the assistant
@@ -364,6 +395,7 @@ def index():
         queued = 0
     return render_template(
         "status.html", state=state, message=message, queued=queued,
+        weak_key=secrets_store.using_fallback_key(),
         last_sync=fmt_time(sync_st.get("detail", {}).get("last_sync")),
         last_print=fmt_time(printer_st.get("detail", {}).get("last_print")),
         level="ok" if state == "ok" else "warn" if state in ("tan_required", "no_printer")
@@ -527,7 +559,7 @@ def bank_call(w, p, fn, *args):
     except FinTSClientPINError:
         if w.get("old_secrets"):  # a typo must not destroy working credentials
             secrets_store.save(w["old_secrets"])
-        elif w["mode"] == "setup":
+        elif w["mode"] in ("setup", "creds"):
             paths.SECRETS.unlink(missing_ok=True)
         w["secrets"].pop("pin", None)
         return None, tan_error(w, p, PIN_FAIL, retry=False)
@@ -677,8 +709,8 @@ def step_passwort(w, p):
     errors = {}
     if request.method == "POST":
         pw, pw2 = request.form.get("pw", ""), request.form.get("pw2", "")
-        if len(pw) < 8:
-            errors["pw"] = "Das Passwort braucht mindestens 8 Zeichen."
+        if len(pw) < MIN_PASSWORD:
+            errors["pw"] = f"Das Passwort braucht mindestens {MIN_PASSWORD} Zeichen."
         elif pw != pw2:
             errors["pw2"] = "Die beiden Passwörter sind nicht gleich. Bitte noch einmal."
         else:
@@ -843,8 +875,8 @@ def admin_action(action):
             logout_all()  # the wizard asks for the password again in the home network
             session.clear()
             return msg("Der Assistent startet", [
-                "Die Box öffnet gleich ihr eigenes WLAN „Auszugsbox-Setup“.",
-                "Verbinden Sie Ihr Handy damit. Der Assistent öffnet sich dann von selbst."],
+                "Öffnen Sie die Startseite der Box (http://auszugsbox.local) in Ihrem "
+                "Heimnetz und melden Sie sich mit dem Passwort an."],
                 big=True)
         if action == "ssh":
             cfg = base_cfg()
@@ -886,4 +918,5 @@ def create_app():
     app.wizards, app.last_prune, app.admins = {}, 0.0, {}
     app.fails = {"ip": {}, "global": deque()}
     app.register_blueprint(bp)
+    prune_forever(app)
     return app

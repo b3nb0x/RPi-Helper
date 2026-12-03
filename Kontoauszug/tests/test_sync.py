@@ -25,8 +25,9 @@ IBAN = "DE89370400440532013000"
 
 
 def _cfg(**bank):
-    return {"version": 1, "bank": {"blz": "12345678", "fints_url": "https://x", "product_id": "P",
-                                   "accounts": [], "tan_mechanism": "912", **bank},
+    return {"version": 1, "bank": {"blz": "12345678", "fints_url": "https://x.example",
+                                   "product_id": "P", "accounts": [], "tan_mechanism": "912",
+                                   **bank},
             "sync": {"schedule": "*-*-* 08:30:00"}, "printer": {"driver": "everywhere"},
             "admin": {"ssh_enabled": False}, "reset_button": {"gpio": 17}}
 
@@ -162,7 +163,7 @@ def test_make_client_passes_settings_and_state():
             _cfg(tan_medium="Gen"),
             {"user_id": "u", "pin": "1", "customer_id": "c", "fints_state": "c3RhdGU="})
     args, kw = cls.call_args
-    assert args == ("12345678", "u", "1", "https://x")
+    assert args == ("12345678", "u", "1", "https://x.example")
     assert kw == {"customer_id": "c", "tan_medium": "Gen", "product_id": "P",
                   "from_data": b"state"}
     client.set_tan_mechanism.assert_called_once_with("912")
@@ -317,3 +318,39 @@ def test_persist_reloads_secrets_and_only_replaces_state(setup):
 def test_db_is_not_world_readable(setup):
     store.is_processed("x")
     assert paths.STATE_DB.stat().st_mode & 0o777 == 0o640
+
+
+def test_make_client_rejects_bad_url():
+    with pytest.raises(fints_client.ConfigError, match="fints_url"):
+        fints_client.make_client(_cfg(fints_url="https://10.0.0.1/x"), {"user_id": "u", "pin": "1"})
+
+
+def test_make_client_disables_redirects():
+    with patch.object(fints_client, "FinTS3PinTanClient"):
+        client = fints_client.make_client(_cfg(), {"user_id": "u", "pin": "1"})
+    assert client.connection.session.max_redirects == 0
+
+
+def test_redirect_to_other_host_is_refused():
+    import requests
+    from fints.connection import FinTSHTTPSConnection
+    s = FinTSHTTPSConnection("https://bank.example/fints").session
+    s.max_redirects = 0
+    resp = requests.Response()
+    resp.status_code, resp.headers["Location"] = 302, "https://evil.example/"
+    resp.url, resp.request = "https://bank.example/fints", requests.Request("POST", "https://bank.example/fints").prepare()
+    with pytest.raises(requests.TooManyRedirects):
+        list(s.resolve_redirects(resp, resp.request))
+
+
+def test_first_run_fetches_only_newest_statements(setup):
+    c = _client(statements=[(n, 2025) for n in range(1, 13)] + [(1, 2026)])
+    assert _run(c) == 0
+    fetched = [call.args[1:3] for call in c.get_statement.call_args_list]
+    assert sorted(fetched) == [(1, 2026), (12, 2025)]
+    assert len(list(paths.QUEUE.iterdir())) == run.FIRST_RUN_STATEMENTS
+    assert store.is_processed(store.statement_id(IBAN, 2025, 1))  # old ones are marked
+    # next run: a really new statement is fetched, nothing old comes back
+    c2 = _client(statements=[(n, 2025) for n in range(1, 13)] + [(1, 2026), (2, 2026)])
+    assert _run(c2) == 0
+    assert [call.args[1:3] for call in c2.get_statement.call_args_list] == [(2, 2026)]

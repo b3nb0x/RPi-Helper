@@ -5,6 +5,8 @@ import os
 import re
 from pathlib import Path
 
+from common.config import validate_fints_url
+
 DEFAULT_CSV = Path(__file__).parent / "data" / "blz.csv"
 
 
@@ -36,6 +38,14 @@ def to_blz(text):
                    "(8 Ziffern) ein.")
 
 
+def _url_ok(url):
+    try:
+        validate_fints_url((url or "").strip())
+        return True
+    except ValueError:
+        return False
+
+
 def resolve(text):
     """Returns {blz, name, bic, fints_url} or raises BlzError."""
     blz = to_blz(text)
@@ -48,7 +58,7 @@ def resolve(text):
     if not rows:
         raise BlzError("Diese Bankleitzahl kennen wir nicht. Bitte prüfen Sie die Eingabe.")
     # the Bundesbank file lists branches too; any row with a FinTS URL will do
-    row = next((r for r in rows if (r.get("fints_url") or "").startswith("https://")), None)
+    row = next((r for r in rows if _url_ok(r.get("fints_url"))), None)
     if row is None:
         raise BlzError("Ihre Bank erlaubt keinen automatischen Abruf von Kontoauszügen. "
                        "Die Box kann mit dieser Bank leider nicht arbeiten.")

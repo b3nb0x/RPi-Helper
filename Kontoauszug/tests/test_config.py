@@ -109,3 +109,38 @@ def test_load_refuses_symlink(tmp_path):
     link.symlink_to(real)
     with pytest.raises(OSError):
         config.load(link)
+
+
+@pytest.mark.parametrize("url", [
+    "https://fints.dkb.de/fints", "https://banking.example.de:443/x", "https://a.b.c/", "https://a.example:/x",
+])
+def test_fints_url_ok(url):
+    config.validate_fints_url(url)
+
+
+@pytest.mark.parametrize("url", [
+    "http://fints.dkb.de/x", "ftp://a.example/", "https:///x", "https://user:pw@a.example/",
+    "https://a.example@evil.example/", "https://1.2.3.4/x", "https://[::1]/x",
+    "https://localhost/x", "https://box.local/x", "https://intranet/x",
+    "https://a.example:8443/x", "https://bücher.example/x",
+    "https://a.example/x y", "https://a.example/x\n", "https://a.example/x?q=1",
+    "https://a.example/x#f", "https://a.example/x?", "", None, 5,
+])
+def test_fints_url_rejected(url):
+    with pytest.raises(ValueError):
+        config.validate_fints_url(url)
+
+
+def test_config_validates_fints_url(tmp_path):
+    cfg = {"version": 1, "bank": {"blz": "12345678", "fints_url": "http://evil.example/"}}
+    with pytest.raises(ValueError):
+        config.save(cfg, tmp_path / "c.yaml")
+    with pytest.raises(ValueError):
+        config.load(write(tmp_path / "d.yaml", cfg))
+
+
+def test_broken_yaml_is_value_error(tmp_path):
+    p = tmp_path / "c.yaml"
+    p.write_text("version: [unclosed")
+    with pytest.raises(ValueError):
+        config.load(p)

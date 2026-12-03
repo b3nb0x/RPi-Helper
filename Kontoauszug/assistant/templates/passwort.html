@@ -5,7 +5,7 @@
 <h1>Passwort für die Vertrauensperson</h1>
 <p>Mit diesem Passwort kann Ihre Vertrauensperson später Einstellungen ändern. Schreiben Sie es auf und bewahren Sie es gut auf.</p>
 <form method="post" action="{{ url_for('main.step', name='passwort') }}" novalidate>{{ csrf_field() }}
-{{ field("pw", "Neues Passwort", errors, help="Mindestens 8 Zeichen.", type="password", attrs='autocomplete="new-password" minlength="8" maxlength="128"') }}
+{{ field("pw", "Neues Passwort", errors, help="Mindestens 10 Zeichen.", type="password", attrs='autocomplete="new-password" minlength="10" maxlength="128"') }}
 {{ field("pw2", "Passwort noch einmal", errors, type="password", attrs='autocomplete="new-password" maxlength="128"') }}
 <button type="submit" class="button">Weiter</button>
 </form>

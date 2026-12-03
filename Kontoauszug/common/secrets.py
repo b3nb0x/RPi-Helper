@@ -2,7 +2,7 @@
 
 import json
 import os
-import subprocess
+from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -13,28 +13,37 @@ from common import atomic, paths
 
 VERSION = b"\x01"
 NONCE_LEN = 12
+MODEL_FILE = Path("/proc/device-tree/model")  # overridable for tests
 
 
-def _otp_key():
+def _is_pi5():
     try:
-        out = subprocess.run(
-            # default output is hex; -b would print raw bytes
-            ["rpi-otp-private-key"], capture_output=True, text=True, check=True
-        ).stdout
-        key = bytes.fromhex(out.strip())
-    except (OSError, subprocess.CalledProcessError, ValueError):
+        return b"Raspberry Pi 5" in MODEL_FILE.read_bytes()
+    except OSError:
+        return False
+
+
+def _device_key():
+    """Hex key that firstboot (root) derives from the Pi's OTP; the service user cannot read
+    the OTP itself. Returns None if missing or invalid."""
+    try:
+        key = bytes.fromhex(paths.DEVICE_KEY.read_text().strip())
+    except (OSError, ValueError):
         return None
     # unprogrammed OTP reads as zeros: that is no key
-    return key if len(key) >= 32 and any(key) else None
+    return key if len(key) == 32 and any(key) else None
 
 
 def using_fallback_key():
-    return _otp_key() is None
+    return _device_key() is None
 
 
 def _key():
-    ikm = _otp_key()
+    ikm = _device_key()
     if ikm is None:
+        # a Pi 5 must never silently fall back to a key file an attacker could plant
+        if _is_pi5():
+            raise SecretsError("Geräteschlüssel nicht lesbar")
         key_file = paths.STATE_DIR / "secret.key"
         _create_key_file(key_file)
         ikm = key_file.read_bytes()

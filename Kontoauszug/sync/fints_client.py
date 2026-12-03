@@ -3,7 +3,7 @@ import os
 
 from fints.client import FinTS3PinTanClient
 
-from common import paths
+from common import config, paths
 from common import secrets as secrets_store
 
 
@@ -17,6 +17,10 @@ def make_client(cfg, secrets):
     product_id = bank.get("product_id") or os.environ.get("AUSZUGSDRUCK_PRODUCT_ID", "")
     if not product_id:
         raise ConfigError("bank.product_id is empty: register a FinTS product ID first")
+    try:
+        config.validate_fints_url(bank.get("fints_url"))
+    except ValueError as e:
+        raise ConfigError(f"bank.fints_url: {e}") from None
     state = secrets.get("fints_state")
     client = FinTS3PinTanClient(
         bank["blz"],
@@ -28,6 +32,7 @@ def make_client(cfg, secrets):
         product_id=product_id,
         from_data=base64.b64decode(state) if state else None,
     )
+    client.connection.session.max_redirects = 0  # a redirect would send the PIN elsewhere
     select_tan(client, cfg)
     return client
 
