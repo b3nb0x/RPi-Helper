@@ -1,0 +1,84 @@
+"""Encrypted secrets file. Never log values from here."""
+
+import json
+import os
+import subprocess
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from common import atomic, paths
+
+VERSION = b"\x01"
+NONCE_LEN = 12
+
+
+def _otp_key():
+    try:
+        out = subprocess.run(
+            ["rpi-otp-private-key", "-b"], capture_output=True, text=True, check=True
+        ).stdout
+        key = bytes.fromhex(out.strip())
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+    # unprogrammed OTP reads as zeros: that is no key
+    return key if len(key) >= 32 and any(key) else None
+
+
+def using_fallback_key():
+    return _otp_key() is None
+
+
+def _key():
+    ikm = _otp_key()
+    if ikm is None:
+        key_file = paths.STATE_DIR / "secret.key"
+        _create_key_file(key_file)
+        ikm = key_file.read_bytes()
+        if len(ikm) != 32:
+            raise SecretsError(f"{key_file} is damaged")
+    return HKDF(hashes.SHA256(), 32, None, b"auszugsdruck secrets v1").derive(ikm)
+
+
+class SecretsError(Exception):
+    pass
+
+
+def _create_key_file(key_file):
+    """O_EXCL so two processes starting at once can never end up with different keys."""
+    key_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return
+    try:
+        os.write(fd, os.urandom(32))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    atomic.fsync_dir(key_file.parent)
+
+
+def exists():
+    return paths.SECRETS.exists()
+
+
+def save(data):
+    nonce = os.urandom(NONCE_LEN)
+    ct = AESGCM(_key()).encrypt(nonce, json.dumps(data).encode(), VERSION)
+    atomic.write(paths.SECRETS, VERSION + nonce + ct, 0o600)
+
+
+def load():
+    raw = paths.SECRETS.read_bytes()
+    if raw[:1] != VERSION:
+        raise ValueError("unsupported secrets file version")
+    nonce, ct = raw[1 : 1 + NONCE_LEN], raw[1 + NONCE_LEN :]
+    try:
+        return json.loads(AESGCM(_key()).decrypt(nonce, ct, VERSION))
+    except InvalidTag:
+        raise SecretsError(
+            "secrets cannot be decrypted (other device or key changed): run the assistant again"
+        ) from None

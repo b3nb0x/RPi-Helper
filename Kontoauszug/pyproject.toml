@@ -1,0 +1,21 @@
+[project]
+name = "auszugsdruck"
+version = "0.1.0"
+description = "Raspberry Pi box that fetches bank statements via FinTS and prints them"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["fints==5.0.1", "flask", "pyyaml", "cryptography"]
+
+[tool.setuptools]
+packages = ["common", "sync", "printer", "assistant"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# explicit, so CI and local runs check the same rules
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
