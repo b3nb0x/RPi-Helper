@@ -1,0 +1,5 @@
+blz;name;bic;fints_url
+10020030;Beispielbank Nord;BSPLDEB1XXX;https://fints.beispielbank-nord.example/fints30
+10020030;Beispielbank Nord Filiale Süd;BSPLDEB1XXX;
+20030040;Musterkasse Oberdorf;MUSTDEF1XXX;https://banking.musterkasse.example/fints
+30040050;Testbank ohne FinTS;TESTDEM1XXX;

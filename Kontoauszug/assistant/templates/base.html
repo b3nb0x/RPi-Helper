@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if refresh %}<meta http-equiv="refresh" content="{{ refresh }}">{% endif %}
+<title>{% if error or errors %}Fehler: {% endif %}{% block title %}{{ title }}{% endblock %} – Auszugsdruck-Box</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="top"><p class="brand">Auszugsdruck-Box</p></header>
+<main id="inhalt">
+{% if p %}
+  <p class="progress">Schritt {{ p.n }} von {{ p.of }}: {{ p.title }}</p>
+  <progress max="{{ p.of }}" value="{{ p.n }}" aria-hidden="true"></progress>
+{% endif %}
+{% block main %}{% endblock %}
+{% if p and p.back %}
+  <p class="back"><a class="button secondary" href="{{ p.back }}">← Zurück</a></p>
+{% endif %}
+</main>
+</body>
+</html>

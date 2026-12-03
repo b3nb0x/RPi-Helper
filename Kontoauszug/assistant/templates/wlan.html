@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "macros.html" import field, csrf_field with context %}
+{% block title %}WLAN{% endblock %}
+{% block main %}
+<h1>Mit Ihrem WLAN verbinden</h1>
+<p>Wählen Sie Ihr WLAN aus. Geben Sie dann das WLAN-Passwort ein.</p>
+<p><a class="button secondary" href="{{ url_for('main.step', name='wlan', neu=1) }}">Nochmal suchen</a></p>
+<form method="post" action="{{ url_for('main.step', name='wlan') }}">{{ csrf_field() }}
+<fieldset{% if errors.ssid %} aria-describedby="ssid-error"{% endif %}>
+  <legend>Ihr WLAN</legend>
+  {% if errors.ssid %}<p class="error" id="ssid-error" role="alert">{{ errors.ssid }}</p>{% endif %}
+  {% if scan_error %}<p class="help">Die Box konnte keine WLANs finden. Tippen Sie auf „Nochmal suchen“ oder geben Sie den Namen selbst ein.</p>{% endif %}
+  {% for n in nets %}
+  <div class="choice">
+    <input type="radio" name="ssid" id="net{{ loop.index }}" value="{{ n.ssid }}"
+      {% if n.ssid == chosen or (not chosen and loop.first) %}checked{% endif %}>
+    <label for="net{{ loop.index }}">{{ n.ssid }} <span class="note">Empfang: {{ n.word }}</span></label>
+  </div>
+  {% endfor %}
+  <div class="choice">
+    <input type="radio" name="ssid" id="net-andere" value="__andere" {% if not nets %}checked{% endif %}>
+    <label for="net-andere">Anderes WLAN (Namen selbst eingeben)</label>
+  </div>
+  {{ field("ssid_manual", "Name des WLANs (nur bei „Anderes WLAN“)", attrs='autocomplete="off" autocapitalize="none" maxlength="32"') }}
+</fieldset>
+{{ field("psk", "WLAN-Passwort", errors, help="Steht oft auf der Rückseite Ihres Routers.", type="password", attrs='autocomplete="off" autocapitalize="none" maxlength="63"') }}
+<p class="notice">Nach dem Tippen auf „Verbinden“ prüft die Box Ihr WLAN. Ihr Handy verliert dabei kurz die Verbindung zur Box. Verbindet es sich nicht von selbst wieder, wählen Sie in den WLAN-Einstellungen Ihres Handys wieder „Auszugsbox-Setup“.</p>
+<button type="submit" class="button">Verbinden</button>
+</form>
+{% endblock %}

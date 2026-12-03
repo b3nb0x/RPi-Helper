@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}Testseite{% endblock %}
+{% block main %}
+<h1>Ist eine Seite herausgekommen?</h1>
+<p>Die Box hat eine Testseite an „{{ name }}“ geschickt. Das kann eine Minute dauern.</p>
+<form method="post" action="{{ url_for('main.step', name='drucker') }}">{{ csrf_field() }}
+  <input type="hidden" name="ok" value="1">
+  <button type="submit" class="button">Ja, die Seite ist da</button>
+</form>
+<p><a class="button secondary" href="{{ url_for('main.step', name='drucker', nein=1) }}">Nein (nochmal oder anderer Drucker)</a></p>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block main %}
+<h1>{{ title }}</h1>
+<div class="{% if big %}big{% endif %}">
+{% for para in paras %}<p>{{ para }}</p>{% endfor %}
+</div>
+{% if button %}
+<form method="post" action="{{ button[0] }}">{{ csrf_field() }}
+  <button type="submit" class="button">{{ button[1] }}</button>
+</form>
+{% endif %}
+{% for url, label in links %}
+<p><a class="button{% if button %} secondary{% endif %}" href="{{ url }}">{{ label }}</a></p>
+{% endfor %}
+{% endblock %}

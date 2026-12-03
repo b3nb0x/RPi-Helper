@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}Einstellungen{% endblock %}
+{% block main %}
+<h1>Für Vertrauenspersonen</h1>
+{% macro action(name, label, help, cls="secondary") %}
+<form method="post" action="{{ url_for('main.admin_action', action=name) }}" class="action">{{ csrf_field() }}
+  <button type="submit" class="button {{ cls }}" aria-describedby="h-{{ name }}">{{ label }}</button>
+  <p class="help" id="h-{{ name }}">{{ help }}</p>
+</form>
+{% endmacro %}
+{{ action("tan", "Neue TAN-Freischaltung", "Wenn die Bank eine neue TAN möchte (etwa alle 90 bis 180 Tage).", "") }}
+{{ action("zugang", "Zugangsdaten neu eingeben", "Wenn sich Anmeldename oder PIN geändert haben.") }}
+{{ action("assistent", "Assistent neu starten", "Die Box öffnet wieder ihr eigenes WLAN. Alles wird neu eingerichtet.") }}
+{{ action("ssh", "SSH ausschalten" if ssh else "SSH einschalten", "Fernzugang für Fachleute. Jetzt: " ~ ("an" if ssh else "aus") ~ ".") }}
+{{ action("neustart", "Box neu starten", "Dauert etwa zwei Minuten.") }}
+{{ action("abmelden", "Abmelden", "Danach braucht es wieder das Passwort.") }}
+<p><a class="button secondary" href="/">← Zur Startseite</a></p>
+{% endblock %}

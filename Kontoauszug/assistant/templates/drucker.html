@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}Drucker{% endblock %}
+{% block main %}
+<h1>Ihr Drucker</h1>
+{% if asked %}<p class="notice">Keine Seite? Prüfen Sie Papier und ob der Drucker an ist. Drucken Sie nochmal oder wählen Sie einen anderen Drucker.</p>{% endif %}
+{% if printers %}
+<form method="post" action="{{ url_for('main.step', name='drucker') }}">{{ csrf_field() }}
+<fieldset{% if error %} aria-describedby="printer-error"{% endif %}>
+  <legend>Gefundene Drucker</legend>
+  {% if error %}<p class="error" id="printer-error" role="alert">{{ error }}</p>{% endif %}
+  {% for prn in printers %}
+  <div class="choice">
+    <input type="radio" name="printer" id="p{{ loop.index0 }}" value="{{ loop.index0 }}"
+      {% if loop.index0 == chosen or (chosen is none and loop.first) %}checked{% endif %}>
+    <label for="p{{ loop.index0 }}">{{ prn.name }} <span class="note">{% if prn.ip %}Adresse {{ prn.ip }}{% else %}per USB-Kabel{% endif %}</span></label>
+  </div>
+  {% endfor %}
+</fieldset>
+<button type="submit" class="button">Testseite drucken</button>
+</form>
+{% else %}
+<p class="big">Kein Drucker gefunden.</p>
+<p>Ist der Drucker eingeschaltet? Ist er im selben WLAN wie die Box oder per USB-Kabel angeschlossen?</p>
+{% endif %}
+<p><a class="button secondary" href="{{ url_for('main.step', name='drucker', neu=1) }}">Nochmal suchen</a></p>
+{% endblock %}

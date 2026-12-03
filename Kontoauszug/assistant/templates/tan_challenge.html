@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "macros.html" import field, csrf_field with context %}
+{% block title %}TAN eingeben{% endblock %}
+{% block head %}{% if ch.kind == "flicker" %}<script src="{{ url_for('static', filename='flicker.js') }}" defer></script>{% endif %}{% endblock %}
+{% block main %}
+<h1>{% if ch.kind == "decoupled" %}Freigabe in der App{% else %}TAN eingeben{% endif %}</h1>
+{% include "_hilfe.html" %}
+<p>Sie haben dafür etwa 15 Minuten Zeit. Wenn es länger dauert, tippen Sie einfach auf „Neu anfangen“.</p>
+{% if error and ch.kind == "decoupled" %}<p class="error" id="tan-error" role="alert">{{ error }}</p>{% endif %}
+
+{% if ch.start_code %}
+<section aria-labelledby="manuell-titel" id="manuell">
+  <h2 id="manuell-titel">Ohne Grafik (von Hand)</h2>
+  <ol>
+    <li>Stecken Sie Ihre Bankkarte in den TAN-Generator.</li>
+    <li>Drücken Sie die Taste „TAN“.</li>
+    <li>Startcode am TAN-Generator eingeben: <strong class="code">{{ ch.start_code }}</strong></li>
+    <li>Drücken Sie „OK“. Folgen Sie den Anweisungen auf dem Gerät.</li>
+  </ol>
+</section>
+{% endif %}
+
+{% if ch.kind == "flicker" %}
+<section aria-labelledby="flicker-titel" class="flicker" hidden>
+  <h2 id="flicker-titel">Oder mit der blinkenden Grafik</h2>
+  <p class="notice">Achtung: Diese Grafik blinkt schnell. Wenn Sie Blinklicht nicht vertragen, nutzen Sie oben „Ohne Grafik (von Hand)“.</p>
+  <ol>
+    <li>Stecken Sie Ihre Bankkarte in den TAN-Generator.</li>
+    <li>Drücken Sie am TAN-Generator die Taste „F“ (oder „Scan“).</li>
+    <li>Tippen Sie auf „Blinken starten“.</li>
+    <li>Halten Sie den TAN-Generator an die Grafik. Die Pfeile müssen übereinander liegen.</li>
+  </ol>
+  {% if help %}<p class="extra">Die Grafik blinkt schnell. Das ist richtig so. Halten Sie den TAN-Generator ruhig, bis er eine Zahl zeigt. Klappt es nicht, machen Sie die Grafik größer oder langsamer.</p>{% endif %}
+  <button type="button" class="button" data-flicker="toggle">Blinken starten</button>
+  <div class="flicker-wrap">
+    <canvas id="flicker" width="320" height="140" data-frames="{{ ch.flicker }}" role="img"
+      aria-label="Blinkende Grafik für den TAN-Generator"></canvas>
+  </div>
+  <div class="flicker-controls">
+    <button type="button" class="button secondary" data-flicker="slower">Langsamer</button>
+    <button type="button" class="button secondary" data-flicker="faster">Schneller</button>
+    <button type="button" class="button secondary size" data-flicker="smaller">Kleiner</button>
+    <button type="button" class="button secondary size" data-flicker="bigger">Größer</button>
+  </div>
+</section>
+{% endif %}
+
+{% if ch.kind == "image" %}
+<p>Scannen Sie dieses Bild mit Ihrem TAN-Generator oder Ihrer TAN-App.</p>
+<p><img class="challenge-img" src="{{ ch.image }}" alt="Grafik zum Scannen für die TAN (QR-Code oder Farbcode)"></p>
+{% endif %}
+
+{% if ch.text and ch.kind != "decoupled" %}
+<p class="bank-text">Nachricht Ihrer Bank: {{ ch.text }}</p>
+{% endif %}
+
+{% if ch.kind == "decoupled" %}
+<p class="big">Bitte bestätigen Sie in Ihrer Banking-App.</p>
+{% if ch.text %}<p class="bank-text">Nachricht Ihrer Bank: {{ ch.text }}</p>{% endif %}
+{% if help %}<p class="extra">Öffnen Sie die App Ihrer Bank auf dem Handy (zum Beispiel „S-pushTAN“). Dort sehen Sie einen Auftrag. Bestätigen Sie ihn. Kommen Sie dann hierher zurück.</p>{% endif %}
+<form method="post" action="{{ url_for('main.step', name='tan') }}">{{ csrf_field() }}
+  <input type="hidden" name="aktion" value="antwort">
+  <button type="submit" class="button">Ich habe bestätigt</button>
+</form>
+{% else %}
+<form method="post" action="{{ url_for('main.step', name='tan') }}">{{ csrf_field() }}
+  <input type="hidden" name="aktion" value="antwort">
+  {{ field("tan", "TAN", {"tan": error} if error else {}, help="Die Zahl, die Ihr TAN-Generator oder Ihre App anzeigt.", attrs='inputmode="numeric" autocomplete="one-time-code" maxlength="32"') }}
+  <button type="submit" class="button">TAN senden</button>
+</form>
+{% endif %}
+<form method="post" action="{{ url_for('main.step', name='tan') }}">{{ csrf_field() }}
+  <input type="hidden" name="aktion" value="neu">
+  <button type="submit" class="button secondary">Neu anfangen oder anderes Verfahren wählen</button>
+</form>
+{% endblock %}

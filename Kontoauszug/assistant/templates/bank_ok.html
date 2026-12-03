@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}Bank bestätigen{% endblock %}
+{% block main %}
+<h1>Ist das Ihre Bank?</h1>
+<p class="big"><strong>{{ bank.name }}</strong></p>
+<form method="post" action="{{ url_for('main.step', name='bank') }}">{{ csrf_field() }}
+  <input type="hidden" name="bestaetigt" value="1">
+  <button type="submit" class="button">Ja, das ist meine Bank</button>
+</form>
+<p><a class="button secondary" href="{{ url_for('main.step', name='bank') }}">Nein, ändern</a></p>
+{% endblock %}

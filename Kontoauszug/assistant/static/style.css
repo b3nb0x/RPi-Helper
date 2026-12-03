@@ -1,0 +1,79 @@
+/* Large, high-contrast (AAA), no external resources. */
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: 125%; } /* 20px base */
+body {
+  margin: 0; background: #fff; color: #111;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 1.1rem; /* 22px = 1.375 x 16px */
+  line-height: 1.5;
+}
+main { max-width: 40rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
+.top { background: #0b3d91; color: #fff; padding: .5rem 1rem; }
+.brand { margin: 0; font-weight: 700; max-width: 40rem; margin: 0 auto; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: .5rem 0 1rem; }
+h2 { font-size: 1.35rem; line-height: 1.3; margin: 1.5rem 0 .5rem; }
+p, li, dd { max-width: 36em; }
+h1, h2, p, li, dd, dt, label, legend, .button, .code { overflow-wrap: anywhere; hyphens: auto; }
+a { color: #0b3d91; text-decoration-thickness: 2px; }
+.progress { font-weight: 700; margin: .5rem 0 .25rem; }
+progress { width: 100%; height: .6rem; accent-color: #0b3d91; }
+
+.button {
+  display: block; width: 100%; min-height: 56px; margin: 1rem 0 0;
+  padding: .7rem 1rem; border: 3px solid #0b3d91; border-radius: .5rem;
+  background: #0b3d91; color: #fff; font: inherit; font-weight: 700;
+  text-align: center; text-decoration: none; cursor: pointer;
+}
+.button.secondary { background: #fff; color: #0b3d91; }
+.button:hover { background: #082c6b; color: #fff; }
+.button.secondary:hover { background: #e8eef9; color: #082c6b; }
+@media (min-width: 48rem) { .button { width: auto; min-width: 16rem; display: inline-block; } }
+
+:focus-visible { outline: 3px solid #111; outline-offset: 3px; }
+.button:focus-visible { outline: 3px solid #111; box-shadow: 0 0 0 6px #fff inset; }
+
+.field { margin: 1.25rem 0; }
+label, legend { display: block; font-weight: 700; margin-bottom: .25rem; }
+input[type=text], input[type=password], input:not([type]) {
+  width: 100%; min-height: 56px; padding: .5rem .75rem; font: inherit; color: #111;
+  background: #fff; border: 2px solid #111; border-radius: .4rem;
+}
+.has-error input { border: 3px solid #a00000; }
+.help { color: #333; margin: 0 0 .4rem; font-size: 1rem; }
+.error { color: #a00000; font-weight: 700; margin: .25rem 0 .5rem; }
+.error::before { content: "Fehler: "; }
+fieldset { border: 0; padding: 0; margin: 1rem 0; }
+.choice { position: relative; display: flex; align-items: center; gap: .75rem; min-height: 56px;
+  border: 2px solid #555; border-radius: .4rem; padding: .25rem .75rem; margin: .5rem 0; }
+.choice input { width: 1.6rem; height: 1.6rem; flex: none; accent-color: #0b3d91; }
+.choice label { font-weight: 400; margin: 0; flex: 1; padding: .5rem 0; cursor: pointer; }
+.choice label::after { content: ""; position: absolute; inset: 0; } /* whole row is clickable */
+.choice:has(input:checked) { border-color: #0b3d91; border-width: 3px; background: #e8eef9; }
+.note { display: block; color: #333; font-size: 1rem; }
+details { margin: 1rem 0; }
+summary { cursor: pointer; min-height: 56px; padding: .75rem 0; color: #0b3d91; font-weight: 700; }
+
+.notice { border-left: .4rem solid #0b3d91; background: #e8eef9; padding: .75rem 1rem; margin: 1rem 0; }
+.notice h2 { margin-top: 0; font-size: 1.2rem; }
+.extra { border-left: .4rem solid #555; padding-left: 1rem; }
+.big { font-size: 1.4rem; line-height: 1.45; }
+.big strong, .code { font-size: 1.15em; letter-spacing: .05em; }
+.bank-text { color: #222; font-style: italic; }
+.challenge-img { max-width: 100%; height: auto; border: 2px solid #111; }
+
+.card { border: 4px solid; border-radius: .75rem; padding: 1rem 1.25rem; margin: 1rem 0; }
+.card .label { margin: 0; font-weight: 700; font-size: 1.2rem; }
+.card .state { margin: .25rem 0 0; font-size: 1.6rem; font-weight: 700; line-height: 1.3; }
+.card.ok { border-color: #0a6b2d; background: #e6f4ea; }
+.card.warn { border-color: #8a5a00; background: #fff4d6; }
+.card.bad { border-color: #a00000; background: #fde8e8; }
+.facts dt { font-weight: 700; margin-top: .75rem; }
+.facts dd { margin: 0; }
+
+.flicker-wrap { background: #000; padding: .5rem; margin: 1rem -1rem; text-align: center; overflow-x: auto; }
+#flicker { max-width: 100%; }
+.flicker-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .5rem; }
+@media (max-width: 30rem) { .flicker-controls .size { display: none; } } /* canvas already fills the width */
+.flicker-controls .button { min-width: 0; width: 100%; }
+.action { margin: 1.5rem 0; }
+.back { margin-top: 2rem; }

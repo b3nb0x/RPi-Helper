@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "macros.html" import field, csrf_field with context %}
+{% block title %}Zugang{% endblock %}
+{% block main %}
+<h1>Ihr Online-Banking-Zugang</h1>
+<p class="notice"><span aria-hidden="true">🔒</span> Ihre Daten bleiben verschlüsselt nur auf dieser Box.</p>
+<form method="post" action="{{ url_for('main.step', name='zugang') }}">{{ csrf_field() }}
+{{ field("user_id", "Anmeldename (bei manchen Banken „Legitimations-ID“)", errors, help="So melden Sie sich auch beim Online-Banking an.", value=user_id, attrs='autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64"') }}
+{{ field("pin", "PIN für das Online-Banking", errors, type="password", attrs='autocomplete="off" maxlength="64"') }}
+<details{% if customer_id %} open{% endif %}>
+  <summary>Meine Bank hat mir auch eine Kunden-ID gegeben</summary>
+  {{ field("customer_id", "Kunden-ID (nur wenn vorhanden)", value=customer_id, attrs='autocomplete="off" maxlength="64"') }}
+</details>
+<button type="submit" class="button">Weiter</button>
+</form>
+{% endblock %}

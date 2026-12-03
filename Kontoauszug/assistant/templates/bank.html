@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "macros.html" import field, csrf_field with context %}
+{% block title %}Bank{% endblock %}
+{% block main %}
+<h1>Ihre Bank</h1>
+<form method="post" action="{{ url_for('main.step', name='bank') }}">{{ csrf_field() }}
+{{ field("iban", "IBAN oder Bankleitzahl", {"iban": error} if error else {}, help="Die IBAN steht auf Ihrer Bankkarte oder auf einem Kontoauszug. Sie beginnt mit DE. Oder die Bankleitzahl: 8 Ziffern, steht auf alten Kontoauszügen.", value=value, attrs='autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64"') }}
+<button type="submit" class="button">Weiter</button>
+</form>
+{% endblock %}

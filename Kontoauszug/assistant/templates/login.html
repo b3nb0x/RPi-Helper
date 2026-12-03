@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "macros.html" import field, csrf_field with context %}
+{% block title %}Anmelden{% endblock %}
+{% block main %}
+<h1>Für Vertrauenspersonen</h1>
+<form method="post" action="{{ url_for('main.admin') }}">{{ csrf_field() }}
+{{ field("pw", "Passwort", {"pw": error} if error else {}, type="password", attrs='autocomplete="current-password" maxlength="128"') }}
+<button type="submit" class="button">Anmelden</button>
+</form>
+<p><a class="button secondary" href="/">← Zurück</a></p>
+{% endblock %}

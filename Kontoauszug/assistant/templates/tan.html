@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}TAN-Verfahren{% endblock %}
+{% block main %}
+<h1>Freigabe mit TAN</h1>
+{% include "_hilfe.html" %}
+<p>Die Bank möchte einmal bestätigen, dass Sie es sind. Wählen Sie, wie Sie das sonst auch tun.</p>
+{% if help %}
+<p class="extra">Eine TAN ist eine Zahl, die nur einmal gilt. Sie bekommen sie zum Beispiel von einem kleinen Gerät mit Ihrer Bankkarte (chipTAN) oder in einer App auf dem Handy (pushTAN). Wählen Sie das Verfahren, das Sie auch beim Online-Banking nutzen.</p>
+{% endif %}
+<form method="post" action="{{ url_for('main.step', name='tan') }}">{{ csrf_field() }}
+<input type="hidden" name="aktion" value="start">
+<fieldset>
+  <legend>TAN-Verfahren</legend>
+  {% for sf, name in mechs %}
+  <div class="choice">
+    <input type="radio" name="mechanism" id="m{{ loop.index }}" value="{{ sf }}" {% if sf == pre %}checked{% endif %}>
+    <label for="m{{ loop.index }}">{{ name or sf }}</label>
+  </div>
+  {% else %}
+  <p>Die Bank hat kein TAN-Verfahren genannt.</p>
+  {% endfor %}
+</fieldset>
+<button type="submit" class="button">Freigabe starten</button>
+</form>
+{% endblock %}

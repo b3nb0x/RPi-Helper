@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}Verbunden{% endblock %}
+{% block main %}
+<h1><span aria-hidden="true">✓</span> Verbunden!</h1>
+<div class="big">
+<p>Bitte verbinden Sie Ihr Handy wieder mit Ihrem WLAN „{{ ssid }}“.</p>
+<p>Öffnen Sie dann: <strong>http://auszugsbox.local</strong>{% if ip %} (oder <strong>http://{{ ip }}</strong>){% endif %}</p>
+</div>
+<p>Schreiben Sie sich die Adresse am besten auf. Tippen Sie dann auf „Jetzt umschalten“.</p>
+<form method="post" action="{{ url_for('main.step', name='wlan') }}">{{ csrf_field() }}
+  <input type="hidden" name="umschalten" value="1">
+  <button type="submit" class="button">Jetzt umschalten</button>
+</form>
+<p><a class="button secondary" href="{{ url_for('main.step', name='wlan', anders=1) }}">Anderes WLAN wählen</a></p>
+{% endblock %}

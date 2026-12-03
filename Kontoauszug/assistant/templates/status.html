@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Status{% endblock %}
+{% block main %}
+<h1>So geht es Ihrer Box</h1>
+<section class="card {{ level }}" aria-labelledby="zustand">
+  <p class="label">{% if level == "ok" %}<span aria-hidden="true">✓</span> Alles in Ordnung{% elif level == "warn" %}<span aria-hidden="true">!</span> Bitte beachten{% else %}<span aria-hidden="true">✗</span> Störung{% endif %}</p>
+  <p class="state" id="zustand">{{ message }}</p>
+</section>
+<dl class="facts">
+  <dt>Letzter Abruf bei der Bank</dt><dd>{{ last_sync }}</dd>
+  <dt>Zuletzt gedruckt</dt><dd>{{ last_print }}</dd>
+  <dt>Warten auf Druck</dt><dd>{{ queued }} {% if queued == 1 %}Auszug{% else %}Auszüge{% endif %}</dd>
+</dl>
+<p><a class="button secondary" href="/">Neu laden</a></p>
+<p><a class="button secondary" href="{{ url_for('main.admin') }}">Für Vertrauenspersonen</a></p>
+{% endblock %}

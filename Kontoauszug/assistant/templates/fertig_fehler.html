@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}Erster Abruf{% endblock %}
+{% block main %}
+<h1>Der erste Abruf hat nicht geklappt</h1>
+<p>Die Bank war gerade nicht erreichbar. Sie können es nochmal versuchen. Oder Sie schließen trotzdem ab: Dann versucht es die Box morgen um 8:30 Uhr von selbst.</p>
+<form method="post" action="{{ url_for('main.step', name='fertig') }}">{{ csrf_field() }}
+  <button type="submit" class="button">Nochmal versuchen</button>
+</form>
+<form method="post" action="{{ url_for('main.step', name='fertig') }}">{{ csrf_field() }}
+  <input type="hidden" name="ohne_abruf" value="1">
+  <button type="submit" class="button secondary">Trotzdem abschließen</button>
+</form>
+{% endblock %}

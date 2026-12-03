@@ -1,0 +1,16 @@
+{% macro field(name, label, errors={}, help=None, type="text", value="", attrs="") -%}
+{% set err = errors.get(name) %}
+<div class="field{% if err %} has-error{% endif %}">
+  <label for="{{ name }}">{{ label }}</label>
+  {% if help %}<p class="help" id="{{ name }}-help">{{ help }}</p>{% endif %}
+  {% if err %}<p class="error" id="{{ name }}-error" role="alert">{{ err }}</p>{% endif %}
+  <input id="{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ value }}"
+    {%- if help or err %} aria-describedby="{% if help %}{{ name }}-help {% endif %}{% if err %}{{ name }}-error{% endif %}"{% endif %}
+    {%- if err %} aria-invalid="true"{% if errors|list|first == name %} autofocus{% endif %}{% endif %} {{ attrs|safe }}>
+  {% if type == "password" %}
+  <button type="button" class="button secondary toggle" data-toggle="{{ name }}" hidden>Passwort anzeigen</button>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
