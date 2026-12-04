@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from rescue import disks
 
 FIX = Path(__file__).parent / "fixtures"
@@ -88,3 +90,17 @@ def test_throttled_warning():
     assert "Zu wenig Strom" in disks.throttled_warning("throttled=0x50005")
     assert "Seit dem Einschalten" in disks.throttled_warning("throttled=0x50000")
     assert disks.throttled_warning("garbage") == ""
+
+
+def test_helper_error_shows_the_helpers_own_line(monkeypatch):
+    """VM test: a bash warning on the first stderr line hid the helper's reason."""
+    import subprocess
+
+    from rescue import system
+    err = ("shell-init: error retrieving current directory\n"
+           "helper: Diese Platte wird nie formatiert.\n")
+    monkeypatch.setattr(system, "DEMO", False)
+    monkeypatch.setattr(subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 64, "", err))
+    with pytest.raises(system.HelperError, match="^Diese Platte wird nie formatiert"):
+        system.helper("format", "x")

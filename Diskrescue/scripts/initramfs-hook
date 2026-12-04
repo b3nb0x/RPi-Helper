@@ -1,0 +1,14 @@
+#!/bin/sh
+# initramfs-tools hook (installed as /etc/initramfs-tools/hooks/zz-diskrescue): the mdadm
+# and lvm2 hooks copy their udev rules and the degraded-start script into the initramfs,
+# where the masks in /etc/udev/rules.d do not reach. Found in the VM test: a NAS member
+# set was assembled at boot. The box root is never on RAID/LVM, so remove them all.
+# SPDX-License-Identifier: Apache-2.0
+PREREQ="mdadm lvm2"
+case $1 in prereqs) echo "$PREREQ"; exit 0 ;; esac
+for f in usr/lib/udev/rules.d/64-md-raid-assembly.rules lib/udev/rules.d/64-md-raid-assembly.rules \
+	usr/lib/udev/rules.d/69-lvm.rules lib/udev/rules.d/69-lvm.rules \
+	scripts/local-block/mdadm scripts/local-top/mdadm scripts/local-block/lvm2 \
+	scripts/local-top/lvm2 usr/sbin/mdadm sbin/mdadm; do
+	rm -f "$DESTDIR/$f"
+done
