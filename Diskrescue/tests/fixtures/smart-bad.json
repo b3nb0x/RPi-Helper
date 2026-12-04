@@ -1,0 +1,43 @@
+{
+ "smartctl": {
+  "exit_status": 0
+ },
+ "device": {
+  "name": "/dev/sda",
+  "type": "sat"
+ },
+ "smart_status": {
+  "passed": false
+ },
+ "ata_smart_attributes": {
+  "table": [
+   {
+    "id": 5,
+    "name": "Reallocated_Sector_Ct",
+    "raw": {
+     "value": 1520
+    }
+   },
+   {
+    "id": 197,
+    "name": "Current_Pending_Sector",
+    "raw": {
+     "value": 880
+    }
+   },
+   {
+    "id": 198,
+    "name": "Offline_Uncorrectable",
+    "raw": {
+     "value": 880
+    }
+   }
+  ]
+ },
+ "temperature": {
+  "current": 47
+ },
+ "power_on_time": {
+  "hours": 40210
+ }
+}

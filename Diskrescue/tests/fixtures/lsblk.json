@@ -1,0 +1,65 @@
+{
+ "blockdevices": [
+  {
+   "name": "mmcblk0",
+   "type": "disk",
+   "size": 31914983424,
+   "model": null,
+   "serial": "0x1c2a3b4d",
+   "tran": null,
+   "fstype": null,
+   "label": null,
+   "mountpoint": null,
+   "children": [
+    {
+     "name": "mmcblk0p1",
+     "type": "part",
+     "size": 536870912,
+     "fstype": "vfat",
+     "label": "bootfs",
+     "mountpoint": "/boot/firmware"
+    },
+    {
+     "name": "mmcblk0p2",
+     "type": "part",
+     "size": 31373099008,
+     "fstype": "ext4",
+     "label": "rootfs",
+     "mountpoint": "/"
+    }
+   ]
+  },
+  {
+   "name": "sda",
+   "type": "disk",
+   "size": 1000204886016,
+   "model": "WD Elements 2621",
+   "serial": "575834314135",
+   "tran": "usb",
+   "fstype": null,
+   "label": null,
+   "mountpoint": null
+  },
+  {
+   "name": "sdb",
+   "type": "disk",
+   "size": 2000398934016,
+   "model": "Seagate Expansion",
+   "serial": "NAA5K2LM",
+   "tran": "usb",
+   "fstype": null,
+   "label": null,
+   "mountpoint": null,
+   "children": [
+    {
+     "name": "sdb1",
+     "type": "part",
+     "size": 2000397795328,
+     "fstype": "exfat",
+     "label": "Backup",
+     "mountpoint": null
+    }
+   ]
+  }
+ ]
+}

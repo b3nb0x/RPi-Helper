@@ -1,0 +1,123 @@
+name: diskrescue-release
+# Builds the Diskrescue SD card image (Raspberry Pi OS Lite 64-bit, Trixie) with pi-gen and
+# attaches it to a GitHub Release. Takes ~45-90 min. Tag: diskrescue-vX.Y.Z
+# workflow_dispatch builds the image as a workflow artifact only (no release).
+
+on:
+  push:
+    tags: ["diskrescue-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: Diskrescue
+
+jobs:
+  test: # same as diskrescue-ci.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e . pytest ruff pyyaml
+      - run: ruff check .
+      - run: pytest -q
+
+  image:
+    needs: test
+    runs-on: ubuntu-24.04-arm # native arm64: no qemu, about half the build time
+    timeout-minutes: 240
+    permissions:
+      contents: write # gh release create
+      id-token: write # build provenance attestation
+      attestations: write
+    env:
+      FILES: build/stage-diskrescue/00-diskrescue/files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Copy the app into the custom stage
+        run: |
+          mkdir -p "$FILES/app"
+          cp -a rescue scripts pyproject.toml "$FILES/app/" # the set install.sh copies
+          find "$FILES/app" -name __pycache__ -prune -exec rm -rf {} +
+
+      - name: Random password for the (locked) first user
+        id: pw
+        run: |
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          echo "password=$pw" >>"$GITHUB_OUTPUT"
+
+      - name: Build image with pi-gen
+        id: build
+        uses: usimd/pi-gen-action@563dc176d42d631b9c36d0e5bf00c90f23e99bc5 # v2.0.1
+        with:
+          # keep in sync with Diskrescue/build/config (checked by tests/test_build_stage.py)
+          image-name: diskrescue
+          stage-list: stage0 stage1 stage2 ./Diskrescue/build/stage-diskrescue
+          release: trixie
+          pi-gen-version: arm64
+          hostname: diskrescue
+          locale: de_DE.UTF-8
+          timezone: Europe/Berlin
+          keyboard-keymap: de
+          keyboard-layout: German
+          wpa-country: DE
+          enable-ssh: 0
+          enable-cloud-init: 0
+          username: diskrescue-admin
+          password: ${{ steps.pw.outputs.password }}
+          disable-first-boot-user-rename: 1
+          compression: xz
+          verbose-output: true
+          increase-runner-disk-size: true
+
+      - name: Zip image with SHA256SUMS
+        id: zip
+        env:
+          IMG: ${{ steps.build.outputs.image-path }}
+          REF: ${{ github.ref_name }}
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          cp "$IMG" "$out/"
+          cd "$out"
+          name=$(basename "$IMG")
+          sha256sum "$name" >SHA256SUMS
+          zip_name="diskrescue-${REF//\//-}.zip"
+          zip -0 "$zip_name" "$name" SHA256SUMS # .xz is already compressed
+          echo "path=$out/$zip_name" >>"$GITHUB_OUTPUT"
+          echo "sums=$out/SHA256SUMS" >>"$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.zip.outputs.path }}
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/diskrescue-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ZIP: ${{ steps.zip.outputs.path }}
+          SUMS: ${{ steps.zip.outputs.sums }}
+        run: >
+          gh release create "$TAG" "$ZIP" "$SUMS" --verify-tag --title "Diskrescue $TAG"
+          --notes "SD-Karten-Abbild für Raspberry Pi 4 und 5. Mit Raspberry Pi Imager (ohne
+          Anpassungen) oder balenaEtcher auf die Karte schreiben. Prüfsumme in SHA256SUMS;
+          Herkunftsnachweis: gh attestation verify <zip> -R ${{ github.repository }}."
+
+      - name: Upload image (manual run)
+        if: "!startsWith(github.ref, 'refs/tags/diskrescue-v')"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diskrescue
+          path: |
+            ${{ steps.zip.outputs.path }}
+            ${{ steps.zip.outputs.sums }}
+          retention-days: 7

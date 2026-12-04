@@ -1,0 +1,24 @@
+# pi-gen config for Diskrescue (local build; CI passes the same values as
+# usimd/pi-gen-action inputs in .github/workflows/diskrescue-release.yml).
+# Local build, from a pi-gen checkout (branch arm64):
+#   cp -r <repo>/Diskrescue/build/stage-diskrescue .
+#   mkdir -p stage-diskrescue/00-diskrescue/files/app
+#   cp -a <repo>/Diskrescue/{rescue,scripts,pyproject.toml} stage-diskrescue/00-diskrescue/files/app/
+#   ./build-docker.sh -c <repo>/Diskrescue/build/config
+# SPDX-License-Identifier: Apache-2.0
+IMG_NAME=diskrescue
+RELEASE=trixie
+STAGE_LIST="stage0 stage1 stage2 stage-diskrescue"
+DEPLOY_COMPRESSION=xz
+TARGET_HOSTNAME=diskrescue
+LOCALE_DEFAULT=de_DE.UTF-8
+KEYBOARD_KEYMAP=de
+KEYBOARD_LAYOUT="German"
+TIMEZONE_DEFAULT=Europe/Berlin
+WPA_COUNTRY=DE
+ENABLE_SSH=0
+ENABLE_CLOUD_INIT=0
+FIRST_USER_NAME=diskrescue-admin
+# Random, never stored; the stage locks the account anyway (passwd -l).
+FIRST_USER_PASS=${FIRST_USER_PASS:-$(openssl rand -base64 24)}
+DISABLE_FIRST_BOOT_USER_RENAME=1

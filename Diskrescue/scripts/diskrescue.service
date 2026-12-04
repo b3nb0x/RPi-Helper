@@ -1,0 +1,18 @@
+[Unit]
+Description=Diskrescue: Weboberfläche (Port 80)
+After=network.target
+
+[Service]
+User=diskrescue
+Group=diskrescue
+WorkingDirectory=/opt/diskrescue/app
+ExecStart=/usr/bin/python3 -m rescue
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=on-failure
+RestartSec=5
+# No PrivateTmp/ProtectHome/ProtectSystem: they give this unit its own mount namespace, and
+# the sudo'd helper mounts the target disk here, which the rescue job must see.
+# No NoNewPrivileges: the page must be able to run sudo.
+
+[Install]
+WantedBy=multi-user.target

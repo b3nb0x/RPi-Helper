@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 Kontoauszug/assistant/data/blz.csv
+# local knowledge graph (graphify update <dir>), not part of the repo
+graphify-out/

@@ -1,0 +1,7 @@
+# Mapfile. Created by GNU ddrescue version 1.28
+# current_pos  current_status  current_pass
+0x5FED2D1800     ?               1
+#      pos        size  status
+0x0000000000  0x5FED1D1800  +
+0x5FED1D1800  0x0000100000  -
+0x5FED2D1800  0x88F3AE4800  ?
