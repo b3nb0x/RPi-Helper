@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% set light = {"ok": "Gesund", "warn": "Hat Fehler", "bad": "Stark beschädigt", "unknown": "Keine Angabe"} %}
+{% set fsname = {"linux_raid_member": "RAID-Teil", "LVM2_member": "LVM-Teil", "isw_raid_member": "Onboard-RAID", "ddf_raid_member": "Onboard-RAID", "apfs": "Apple (APFS)", "hfsplus": "Apple (HFS+)"} %}
 {% block content %}
 {% if power %}<p class="flash warn" role="alert">{{ power }}</p>{% endif %}
+{% set src_ids = srcs|map(attribute="id")|list %}
 
 {% if state.phase != "idle" %}
 <section class="box job" id="job" data-active="{{ '1' if active else '0' }}">
@@ -19,19 +21,27 @@
   </dl>
   {% endif %}
   {% if state.phase == "done" %}
-  <p class="ok">Ihre Daten liegen auf der Zielplatte im Ordner <b>Diskrescue</b>:
-    <b>Dateien</b> (mit Ordnern und Namen) {% if state.files %}– {{ state.files }} Dateien{% endif %}
-    oder <b>Gefunden</b> (einzelne Dateien ohne Namen).</p>
+  <p class="ok">Ihre Daten liegen auf der Zielplatte im Ordner <b>Diskrescue</b>
+    {% if state.files %}({{ state.files }} Dateien){% endif %}:</p>
+  <ul class="folders">
+    <li><b>Dateien</b>: mit Ordnern und Namen</li>
+    <li><b>Dateien-repariert</b>: aus einem reparierten Inhaltsverzeichnis, bitte prüfen</li>
+    <li><b>Gelöscht</b>: gelöschte Dateien mit Namen</li>
+    <li><b>Gefunden</b>: einzelne Dateien ohne Namen</li>
+    <li>RAID-Verbund: im Ordner <b>Verbund-…</b></li>
+  </ul>
   {% endif %}
   <div class="row">
     {% if active %}
     <form method="post" action="{{ url_for('stop') }}"><button class="secondary">Anhalten</button></form>
-    {% elif state.phase in ("stopped", "interrupted", "failed") and not errors %}
+    {% elif state.phase in ("stopped", "interrupted", "failed", "incomplete") and not errors %}
     <form method="post" action="{{ url_for('start') }}"><input type="hidden" name="mode" value="auto">
       <button>Weitermachen</button></form>
     {% elif state.phase == "done" and not errors %}
+    <form method="post" action="{{ url_for('start') }}"><input type="hidden" name="mode" value="deleted">
+      <button class="secondary">Gelöschte Dateien mit Namen suchen</button></form>
     <form method="post" action="{{ url_for('start') }}"><input type="hidden" name="mode" value="carve">
-      <button class="secondary">Zusätzlich gelöschte Dateien suchen</button></form>
+      <button class="secondary">Dateireste ohne Namen suchen (dauert lange)</button></form>
     {% endif %}
   </div>
 </section>
@@ -40,9 +50,15 @@
 <form method="post" action="{{ url_for('choose') }}" class="box">
   <h2>1. Platten auswählen</h2>
   <p class="hint">Wählen Sie, welche Platte <b>defekt</b> ist (von ihr wird nur gelesen)
-    und auf welche Platte die Daten <b>gerettet</b> werden sollen (Ziel).</p>
+    und auf welche Platte die Daten <b>gerettet</b> werden sollen (Ziel).
+    Bei einem RAID oder NAS wählen Sie alle Platten des Verbunds als defekt.</p>
+  {% for g in groups if g.kind == "linux_raid_member" and g.ids|reject("in", src_ids)|list %}
+  <p class="flash info">Diese Platten gehören zum RAID-Verbund <b>„{{ g.name }}“</b>
+    ({{ g.ids|length }} angeschlossen).
+    <button class="secondary small" name="raid" value="{{ g.ids|join(' ') }}" {% if active %}disabled{% endif %}>Alle als defekt markieren</button></p>
+  {% endfor %}
   {% for d in disks %}
-  <article class="disk{% if d.boot %} boot{% endif %}{% if src and d.id == src.id %} is-src{% endif %}{% if dst and d.id == dst.id %} is-dst{% endif %}">
+  <article class="disk{% if d.boot %} boot{% endif %}{% if d.id and d.id in src_ids %} is-src{% endif %}{% if dst and d.id == dst.id %} is-dst{% endif %}">
     <header>
       <h3>{{ "Speicherkarte der Box" if d.boot else d.model }}</h3>
       <span class="size">{{ d.size|gb }}</span>
@@ -55,12 +71,13 @@
       {% if d.smart.temp %} · {{ d.smart.temp }} °C{% endif %}
       {% if d.smart.hours %} · {{ d.smart.hours }} Betriebsstunden{% endif %}</p>
     <ul class="parts">
-      {% for p in d.parts %}<li>{{ p.label or p.name }}: {{ p.fstype or "nicht lesbar" }}, {{ p.size|gb }}</li>
+      {% for p in d.parts %}<li>{{ p.label or p.name }}: {{ fsname.get(p.fstype, p.fstype) or "nicht lesbar" }}, {{ p.size|gb }}</li>
       {% else %}<li>Keine Partitionen erkannt</li>{% endfor %}
     </ul>
+    {% if d.raid %}<p class="raid">Teil eines RAID-Verbunds: <b>{{ d.raid.values()|list|last or "ohne Namen" }}</b></p>{% endif %}
     <p class="meta">{{ d.tran|upper or "intern" }}{% if d.serial %} · Seriennummer {{ d.serial }}{% endif %} · /dev/{{ d.name }}</p>
     <div class="choose" role="group" aria-label="Rolle von {{ d.model }}">
-      <label><input type="radio" name="src" value="{{ d.id }}" {% if d.id and choice.src == d.id %}checked{% endif %} {% if active or not d.id %}disabled{% endif %}> defekt</label>
+      <label><input type="checkbox" name="src" value="{{ d.id }}" {% if d.id and d.id in choice.get("src", []) %}checked{% endif %} {% if active or not d.id %}disabled{% endif %}> defekt</label>
       <label><input type="radio" name="dst" value="{{ d.id }}" {% if d.id and choice.dst == d.id %}checked{% endif %} {% if active or not d.id %}disabled{% endif %}> Ziel</label>
     </div>
     {% endif %}
@@ -85,7 +102,9 @@
   {% if errors %}
   <ul class="errors">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
   {% else %}
-  <p>Von <b>{{ src.model }}</b> ({{ src.size|gb }}) wird nur gelesen.<br>
+  {% for h in hints %}<p class="flash info">{{ h }}</p>{% endfor %}
+  <p>Von {% for s in srcs %}<b>{{ s.model }}</b> ({{ s.size|gb }}){{ ", " if not loop.last }}{% endfor %}
+     wird nur gelesen.<br>
      Gerettet wird auf <b>{{ dst.model }}</b> ({{ dst.size|gb }}), Ordner <b>Diskrescue</b>.</p>
   {% if not active and state.phase in ("idle",) %}
   <form method="post" action="{{ url_for('start') }}"><input type="hidden" name="mode" value="auto">

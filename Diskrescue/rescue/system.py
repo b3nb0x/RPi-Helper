@@ -1,6 +1,6 @@
 """Everything that touches the system: lsblk, by-id links, the root helper, job state.
 
-DISKRESCUE_DEMO=<state> (idle | running | done) serves fixture data instead, for the
+DISKRESCUE_DEMO=<state> (idle | running | done | raid) serves fixture data instead, for the
 screenshots in the Readme and for local development. Never set on the box.
 """
 # SPDX-License-Identifier: Apache-2.0
@@ -18,7 +18,10 @@ STATE = Path("/run/diskrescue/state.json")
 CHOICE = Path(os.environ.get("DISKRESCUE_STATE_DIR", "/var/lib/diskrescue")) / "auswahl.json"
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 DEMO = os.environ.get("DISKRESCUE_DEMO", "")
-RUNNING = ("preparing", "imaging", "mounting", "scanning", "copying", "carving")
+RUNNING = ("preparing", "imaging", "mounting", "scanning", "assembling", "repairing",
+           "copying", "carving", "undeleting")
+DEMO_IDS = {"sda": "usb-WD_Elements_2621_575834-0:0", "sdb": "usb-Seagate_Expansion_NAA5-0:0",
+            **{f"sd{c}": f"ata-WDC_WD40EFRX-68N32N0_WD-WCC7K{i}" for i, c in enumerate("cde", 1)}}
 _smart_cache: dict[str, tuple[float, dict]] = {}
 
 
@@ -42,11 +45,11 @@ def _fixture(name: str):
 
 def list_disks() -> list[dict]:
     if DEMO:
-        data = _fixture("lsblk.json")
-        ids = {"sda": "usb-WD_Elements_2621_575834-0:0", "sdb": "usb-Seagate_Expansion_NAA5-0:0"}
-        return disks.parse_lsblk(data, ids)
+        data = _fixture("lsblk-raid.json" if DEMO == "raid" else "lsblk.json")
+        return disks.parse_lsblk(data, DEMO_IDS)
     out = subprocess.run(
-        ["lsblk", "-J", "-b", "-o", "NAME,TYPE,SIZE,MODEL,SERIAL,TRAN,FSTYPE,LABEL,MOUNTPOINT"],
+        ["lsblk", "-J", "-b", "-o",
+         "NAME,TYPE,SIZE,MODEL,SERIAL,TRAN,FSTYPE,LABEL,UUID,MOUNTPOINT"],
         capture_output=True, text=True, check=True, timeout=30,
     ).stdout
     links = {}
@@ -58,7 +61,8 @@ def list_disks() -> list[dict]:
 def smart(disk: dict) -> dict:
     """SMART summary, cached 10 min: a dying disk should not be polled every page view."""
     if DEMO:
-        name = {"sda": "smart-warn.json", "sdb": "smart-ok.json"}.get(disk["name"])
+        name = {"sda": "smart-warn.json", "sdd": "smart-warn.json"}.get(disk["name"],
+                                                                         "smart-ok.json")
         return disks.smart_summary(_fixture(name) if name else None)
     if not disk["id"] or disk["boot"]:
         return disks.smart_summary(None)
@@ -86,13 +90,19 @@ def power_warning() -> str:
 
 
 def load_choice() -> dict:
-    if DEMO:
-        return {"src": "usb-WD_Elements_2621_575834-0:0", "dst": "usb-Seagate_Expansion_NAA5-0:0",
+    """{"src": [by-id names], "dst": by-id name, "retries": "0"|"1"|"3"}."""
+    if DEMO == "raid":
+        return {"src": [DEMO_IDS["sdc"], DEMO_IDS["sdd"]], "dst": DEMO_IDS["sdb"],
                 "retries": "1"}
+    if DEMO:
+        return {"src": [DEMO_IDS["sda"]], "dst": DEMO_IDS["sdb"], "retries": "1"}
     try:
-        return json.loads(CHOICE.read_text())
+        choice = json.loads(CHOICE.read_text())
     except (OSError, ValueError):
         return {}
+    if isinstance(choice.get("src"), str):  # saved by v0.1: one source disk
+        choice["src"] = [choice["src"]]
+    return choice
 
 
 def save_choice(choice: dict) -> None:
@@ -124,7 +134,8 @@ def job_state() -> dict:
         return {"phase": "idle"}
     if state.get("phase") in RUNNING and not job_active():
         state["phase"] = "interrupted"
-    mapf = Path(state.get("out", "")) / "abbild.map"
+    # the disk being copied right now; after the copy: the (first) result folder
+    mapf = Path(state.get("map") or Path(state.get("out", "")) / "abbild.map")
     try:
         state["progress"] = mapfile.parse(mapf.read_text())
     except OSError:

@@ -15,7 +15,8 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-SHOTS = {"idle": "platten.png", "running": "rettung.png", "done": "fertig.png"}
+SHOTS = {"idle": "platten.png", "raid": "raid.png", "running": "rettung.png",
+         "done": "fertig.png"}
 
 
 def serve(state: str, port: int) -> subprocess.Popen:

@@ -1,4 +1,4 @@
-"""Web page on port 80: disks, choice of "defekt" and "Ziel", start/stop, progress."""
+"""Web page on port 80: disks, choice of "defekt" (one or more) and "Ziel", start/stop."""
 # SPDX-License-Identifier: Apache-2.0
 import ipaddress
 import os
@@ -15,8 +15,12 @@ PHASES = {
     "imaging": "Schritt 1 von 3: Platte wird Stück für Stück kopiert",
     "mounting": "Schritt 2 von 3: Dateien werden gesucht",
     "scanning": "Schritt 2 von 3: Verlorene Partition wird gesucht (kann Stunden dauern)",
+    "assembling": "Schritt 2 von 3: RAID-Verbund wird aus den Kopien zusammengesetzt",
+    "repairing": "Schritt 2 von 3: Beschädigtes Inhaltsverzeichnis wird auf einer Kopie repariert",
     "copying": "Schritt 3 von 3: Dateien werden auf die Zielplatte kopiert",
     "carving": "Schritt 3 von 3: Einzelne Dateien werden aus den Resten gesucht",
+    "undeleting": "Gelöschte Dateien mit Namen werden gesucht",
+    "incomplete": "Kopie fertig, aber für den RAID-Verbund fehlen noch Platten",
     "done": "Fertig",
     "failed": "Fehler",
     "stopped": "Angehalten",
@@ -37,6 +41,13 @@ def gb(n: int) -> str:
 
 
 app.jinja_env.filters["gb"] = gb
+
+
+def phase_text(state: dict) -> str:
+    text = PHASES.get(state.get("phase", "idle"), state.get("phase", ""))
+    if state.get("phase") == "imaging" and state.get("members", 1) > 1:
+        text += f" (Platte {state.get('member')} von {state['members']})"
+    return text
 
 
 def _hostname(netloc: str) -> str:
@@ -69,24 +80,33 @@ def _by_id(name: str | None) -> str:
     return f"/dev/disk/by-id/{name}"
 
 
+def _chosen(all_disks: list[dict] | None = None) -> tuple[list, dict | None, dict]:
+    """(source disks, target disk, saved choice); a source not attached is None."""
+    all_disks = system.list_disks() if all_disks is None else all_disks
+    choice = system.load_choice()
+    srcs = [_by_id_name(all_disks, i) for i in choice.get("src", [])]
+    return srcs, _by_id_name(all_disks, choice.get("dst")), choice
+
+
 @app.get("/")
 def index():
     all_disks = system.list_disks()
     for d in all_disks:
         d["smart"] = system.smart(d)
         d["target"] = disks.target_partition(d)
-    choice = system.load_choice()
-    src, dst = _by_id_name(all_disks, choice.get("src")), _by_id_name(all_disks, choice.get("dst"))
+    srcs, dst, choice = _chosen(all_disks)
     state = system.job_state()
     return render_template(
         "index.html",
         disks=all_disks,
         choice=choice,
-        src=src,
+        srcs=[s for s in srcs if s],
         dst=dst,
-        errors=disks.check_pair(src, dst),
+        errors=disks.check_sources(srcs, dst),
+        hints=disks.raid_hints(srcs, all_disks),
+        groups=disks.raid_groups(all_disks),
         state=state,
-        phase_text=PHASES.get(state.get("phase", "idle"), state.get("phase")),
+        phase_text=phase_text(state),
         active=system.job_active(),
         power=system.power_warning(),
     )
@@ -98,37 +118,36 @@ def choose():
         flash("Während eine Rettung läuft, kann die Auswahl nicht geändert werden.")
         return redirect(url_for("index"))
     names = {d["id"] for d in system.list_disks() if not d["boot"] and d["id"]}
-    src, dst = request.form.get("src"), request.form.get("dst")
+    # "Alle als defekt markieren" adds a RAID group to whatever is ticked
+    srcs = list(dict.fromkeys(request.form.getlist("src") + request.form.get("raid", "").split()))
+    dst = request.form.get("dst") or ""
     retries = request.form.get("retries", "1")
-    if src not in names or dst not in names or retries not in ("0", "1", "3"):
-        flash("Bitte eine defekte Platte und eine Zielplatte auswählen.")
-    elif src == dst:
+    if not srcs or not set(srcs) <= names or retries not in ("0", "1", "3"):
+        flash("Bitte mindestens eine defekte Platte auswählen.")
+    elif dst and dst not in names:
+        flash("Bitte eine Zielplatte auswählen.")
+    elif dst in srcs:
         flash("Defekte Platte und Zielplatte müssen verschiedene Platten sein.")
+    elif len(srcs) > disks.MAX_SOURCES or len(set(srcs)) != len(srcs):
+        flash(f"Bitte höchstens {disks.MAX_SOURCES} verschiedene defekte Platten wählen.")
     else:
-        system.save_choice({"src": src, "dst": dst, "retries": retries})
+        system.save_choice({"src": srcs, "dst": dst, "retries": retries})
     return redirect(url_for("index"))
-
-
-def _pair() -> tuple[dict | None, dict | None, dict]:
-    all_disks = system.list_disks()
-    choice = system.load_choice()
-    src = _by_id_name(all_disks, choice.get("src"))
-    return src, _by_id_name(all_disks, choice.get("dst")), choice
 
 
 @app.post("/start")
 def start():
-    src, dst, choice = _pair()
+    srcs, dst, choice = _chosen()
     mode = request.form.get("mode", "auto")
-    errors = disks.check_pair(src, dst)
-    if mode not in ("auto", "carve"):
+    if mode not in ("auto", "carve", "deleted"):
         abort(400)
+    errors = disks.check_sources(srcs, dst)
     if errors:
         flash(errors[0])
         return redirect(url_for("index"))
     try:
-        system.helper("start", mode, _by_id(src["id"]), _by_id(dst["id"]),
-                      choice.get("retries", "1"))
+        system.helper("start", mode, _by_id(dst["id"]), choice.get("retries", "1"),
+                      *(_by_id(s["id"]) for s in srcs))
     except system.HelperError as e:
         flash(f"Konnte nicht starten: {e}")
     return redirect(url_for("index"))
@@ -145,8 +164,8 @@ def stop():
 
 @app.post("/formatieren")
 def format_target():
-    _, dst, _ = _pair()
-    if dst is None or dst["boot"] or not dst["id"]:
+    srcs, dst, _ = _chosen()
+    if dst is None or dst["boot"] or not dst["id"] or dst in srcs:
         flash("Bitte zuerst eine Zielplatte auswählen.")
     elif request.form.get("confirm", "").strip().upper() != "FORMATIEREN":
         flash("Zur Sicherheit bitte das Wort FORMATIEREN eintippen.")
@@ -184,6 +203,6 @@ def poweroff():
 @app.get("/status")
 def status():
     state = system.job_state()
-    state["text"] = PHASES.get(state.get("phase", "idle"), state.get("phase"))
+    state["text"] = phase_text(state)
     state["active"] = system.job_active()
     return jsonify(state)

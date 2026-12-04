@@ -37,14 +37,40 @@ def test_target_partition():
     assert disks.target_partition(d["sdb"]) is None
 
 
-def test_check_pair():
+def test_check_sources():
     d = all_disks()
-    assert disks.check_pair(d["sda"], d["sdb"]) == []
-    assert disks.check_pair(None, d["sdb"])
-    assert any("verschiedene" in e for e in disks.check_pair(d["sdb"], d["sdb"]))
-    assert any("Speicherkarte" in e for e in disks.check_pair(d["mmcblk0"], d["sdb"]))
-    assert any("zu klein" in e for e in disks.check_pair(d["sdb"], d["sdb"] | {"name": "x"}))
-    assert any("formatiert" in e for e in disks.check_pair(d["sdb"], d["sda"]))
+    assert disks.check_sources([d["sda"]], d["sdb"]) == []
+    assert disks.check_sources([], d["sdb"])
+    assert any("nicht angeschlossen" in e for e in disks.check_sources([None], d["sdb"]))
+    assert any("verschiedene" in e for e in disks.check_sources([d["sdb"]], d["sdb"]))
+    assert any("Speicherkarte" in e for e in disks.check_sources([d["mmcblk0"]], d["sdb"]))
+    assert any("formatiert" in e for e in disks.check_sources([d["sdb"]], d["sda"]))
+    # the target must hold all images: 2 x 1 TB do not fit next to... a 2 TB disk
+    big = d["sda"] | {"name": "sdx", "size": 1500 * 10**9}
+    assert any("alle defekten" in e for e in disks.check_sources([d["sda"], big], d["sdb"]))
+    assert any("Höchstens" in e for e in disks.check_sources([d["sda"]] * 9, d["sdb"]))
+
+
+def raid_disks():
+    ids = {"sdb": "usb-T", "sdc": "ata-1", "sdd": "ata-2", "sde": "ata-3"}
+    return {x["name"]: x for x in disks.parse_lsblk(load("lsblk-raid.json"), ids)}
+
+
+def test_raid_groups_from_lsblk():
+    d = raid_disks()
+    assert d["sdc"]["raid"]["5e3a1f92:7c4b0d18:a2e6f135:90b8c4d7"] == "DiskStation:2"
+    assert d["sdb"]["raid"] == {}
+    groups = disks.raid_groups(list(d.values()))
+    assert groups == [{"name": "DiskStation:2", "ids": ["ata-1", "ata-2", "ata-3"],
+                       "kind": "linux_raid_member"}]
+
+
+def test_raid_hint_when_part_of_a_group_is_chosen():
+    d = raid_disks()
+    hints = disks.raid_hints([d["sdc"]], list(d.values()))
+    assert len(hints) == 1 and "2 weitere" in hints[0]
+    assert disks.raid_hints([d["sdc"], d["sdd"], d["sde"]], list(d.values())) == []
+    assert disks.check_sources([d["sdc"], d["sdd"], d["sde"]], d["sdb"]) == []  # 12 < 16 TB
 
 
 def test_smart_summary():

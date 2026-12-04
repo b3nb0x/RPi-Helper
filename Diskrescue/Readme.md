@@ -20,11 +20,15 @@ Sie können nichts kaputtmachen, was nicht schon kaputt ist.
 |---|---|
 | Windows sagt „Sie müssen den Datenträger formatieren“ oder zeigt die Platte als **RAW** | Ja |
 | Die Platte erscheint in der Datenträgerverwaltung als „Nicht zugeordnet“ (Partition gelöscht) | Ja |
-| Das Inhaltsverzeichnis der Platte (bei NTFS die **MFT**) ist kaputt | Ja, die Dateien kommen aber evtl. ohne Namen zurück |
+| Das Inhaltsverzeichnis der Platte (bei NTFS die **MFT**, bei Linux der **Superblock**) ist kaputt | Ja. Die Box repariert es auf einer Kopie. Klappt das nicht, kommen die Dateien ohne Namen zurück |
+| Dateien wurden **gelöscht** (Papierkorb geleert) | Oft ja, mit Namen (Knopf „Gelöschte Dateien mit Namen suchen“) |
 | Die Platte ist sehr langsam, hängt oder meldet Lesefehler | Ja, genau dafür ist sie gebaut |
 | Versehentlich formatiert | Meistens, aber ohne Ordner und Namen |
 | Die Platte **klackert, piept oder dreht nicht an** | **Nein.** Bitte sofort ausschalten und zu einem Datenrettungslabor bringen. Jeder weitere Versuch kann die Daten zerstören. |
-| RAID oder Apple-Platten (APFS) | Nein (nicht in dieser Version) |
+| **NAS oder RAID** (z. B. Synology, Linux-Software-RAID 0/1/5/6/10), auch wenn eine Platte fehlt oder kaputt ist | Ja. Alle Platten des Verbunds werden kopiert und aus den Kopien zusammengesetzt |
+| **Apple-Platten** (HFS+ und unverschlüsseltes APFS) | Ja |
+| QNAP-NAS, Intel-Onboard-RAID | Die Platten werden kopiert; zusammensetzen klappt evtl. nicht |
+| Hardware-RAID-Controller, ZFS, verschlüsselte Platten (BitLocker, FileVault, LUKS) | **Nein.** Die Box kopiert die Platten sicher, öffnen kann sie sie nicht. Bewahren Sie die Kopien für einen Fachmann auf. |
 
 ## Bevor Sie anfangen – bitte nicht tun
 
@@ -43,6 +47,8 @@ Jeder Schreibversuch kann die Daten überschreiben, die noch zu retten sind.
   (mindestens aber größer). Beispiel: Die defekte Platte hat 1 TB, dann nehmen Sie eine
   Zielplatte mit 2 TB oder mehr. Warum? Die Box legt zuerst eine komplette Kopie der defekten
   Platte an und kopiert danach die Dateien daraus noch einmal heraus.
+  **Bei einem NAS/RAID** zählen alle Platten zusammen: 3 Platten mit je 4 TB brauchen
+  mindestens 12 TB, besser 24 TB.
 - Strom für die Platten:
   - **3,5-Zoll-Platten** (große Platten) brauchen immer ein **eigenes Netzteil**.
   - **2,5-Zoll-Platten** (Notebook-Platten) bekommen am Raspberry Pi oft zu wenig Strom.
@@ -109,9 +115,20 @@ Die Box fragt den Zustand nur selten ab. Eine sterbende Platte soll nicht unnöt
 ### 3. Auswählen: defekt und Ziel
 
 - Bei der kaputten Platte klicken Sie auf **defekt**. Die Karte wird rot.
+- **NAS oder RAID:** Setzen Sie bei **jeder** Platte des Verbunds den Haken **defekt**. Die
+  Box erkennt Platten, die zusammengehören, und bietet dafür den Knopf
+  **Alle als defekt markieren** an (siehe Bild unten).
 - Bei der gesunden, großen Platte klicken Sie auf **Ziel**. Die Karte wird grün.
 - Unter **Wie oft schwierige Stellen erneut lesen?** lassen Sie **Einmal (empfohlen)**.
 - Klicken Sie auf **Auswahl speichern**.
+
+![Drei Platten eines Synology-NAS: Hinweis „gehören zum RAID-Verbund DiskStation:2“ mit Knopf „Alle als defekt markieren“](docs/img/raid.png)
+
+**Zu wenig Anschlüsse oder Strom für alle NAS-Platten?** Sie können die Platten auch
+nacheinander kopieren: eine Platte anschließen, als defekt wählen, Rettung starten. Ist sie
+kopiert, meldet die Box „für den RAID-Verbund fehlen noch Platten“. Dann die nächste Platte
+anschließen, wählen und **Weitermachen**. Sobald genug Kopien da sind, setzt die Box den
+Verbund zusammen.
 
 Unter **2. Rettung starten** prüft die Box Ihre Auswahl. Wenn etwas nicht passt, steht dort in
 Rot, was zu tun ist, zum Beispiel „Die Zielplatte ist zu klein“.
@@ -119,7 +136,9 @@ Rot, was zu tun ist, zum Beispiel „Die Zielplatte ist zu klein“.
 **Neue Zielplatte?** Ist die Zielplatte leer oder für die Box nicht beschreibbar, erscheint
 der Kasten **Zielplatte vorbereiten**. Tippen Sie `FORMATIEREN` ein und klicken Sie auf den
 roten Knopf. **Alles auf der Zielplatte wird dabei gelöscht.** Danach können Windows und Mac
-die Platte lesen (Dateisystem exFAT). Für die defekte Platte erscheint dieser Knopf nie.
+die Platte lesen (Dateisystem exFAT). Für die defekte Platte erscheint dieser Knopf nie. Eine
+Platte, die einmal als defekt gewählt war, und Platten mit RAID-, LVM- oder Apple-Daten
+formatiert die Box grundsätzlich nicht.
 
 ### 4. Rettung starten
 
@@ -127,7 +146,8 @@ Klicken Sie auf **Rettung starten**. Oben sehen Sie jetzt, wie weit die Box ist:
 
 ![Rettung läuft: Schritt 1 von 3, Fortschrittsbalken bei 41 Prozent](docs/img/rettung.png)
 
-- **Gerettet:** So viel der Platte ist schon kopiert.
+- **Gerettet:** So viel der Platte ist schon kopiert. Bei mehreren Platten steht dabei,
+  welche gerade dran ist („Platte 2 von 3“).
 - **Nicht lesbar:** Diese Stellen konnte die Box (noch) nicht lesen.
 - **Anhalten:** hält die Rettung an. Mit **Weitermachen** geht es genau dort weiter.
 
@@ -139,26 +159,35 @@ Box nach dem Einschalten wieder die Startseite: Klicken Sie einfach erneut auf
 
 ### 5. Fertig – Daten abholen
 
-![Fertig: 48213 Dateien gerettet, Knopf „Zusätzlich gelöschte Dateien suchen“](docs/img/fertig.png)
+![Fertig: 48213 Dateien gerettet, Knöpfe „Gelöschte Dateien mit Namen suchen“ und „Dateireste ohne Namen suchen“](docs/img/fertig.png)
 
 1. Klicken Sie auf **Platten sicher entfernen**. Erst dann die Platten abziehen.
 2. Schließen Sie die Zielplatte an Ihren Computer an. Im Ordner `Diskrescue` liegen:
 
 ```
 Diskrescue/
-└── usb-WD_Elements_2621_575834-0:0/    ← ein Ordner pro defekter Platte
-    ├── Dateien/                         ← Ihre Dateien mit Ordnern und Namen
-    │   └── Partition-1/
-    ├── Gefunden/                        ← einzelne Dateien ohne Namen (falls nötig)
-    │   └── datei.1/  f0012345.jpg  f0012346.docx …
-    ├── abbild.img                       ← die Kopie der defekten Platte
-    └── abbild.map                       ← Notizen der Box, was schon kopiert ist
+├── usb-WD_Elements_2621_575834-0:0/    ← ein Ordner pro defekter Platte
+│   ├── Dateien/                         ← Ihre Dateien mit Ordnern und Namen
+│   │   └── Partition-1/
+│   ├── Dateien-repariert/               ← aus einem reparierten Inhaltsverzeichnis
+│   ├── Gelöscht/                        ← gelöschte Dateien mit Namen (falls gesucht)
+│   ├── Gefunden/                        ← einzelne Dateien ohne Namen (falls nötig)
+│   │   └── datei.1/  f0012345.jpg  f0012346.docx …
+│   ├── abbild.img                       ← die Kopie der defekten Platte
+│   └── abbild.map                       ← Notizen der Box, was schon kopiert ist
+└── Verbund-DiskStation-2/               ← nur bei NAS/RAID: die Dateien des Verbunds
+    └── Dateien/volume_1/
 ```
 
 - Schauen Sie zuerst in **Dateien**. Dort sieht alles so aus wie früher.
-- Fehlt etwas? Klicken Sie auf **Zusätzlich gelöschte Dateien suchen**. Die Box durchsucht
-  dann die Kopie nach Fotos, Dokumenten, Musik usw. Diese Dateien landen in **Gefunden**,
-  aber **ohne ihre alten Namen und Ordner**.
+- **Dateien-repariert:** Das Inhaltsverzeichnis war kaputt und wurde auf einer Kopie
+  repariert. Die Dateien sind meist in Ordnung, prüfen Sie wichtige Dateien trotzdem.
+- Fehlt etwas oder wurde etwas gelöscht? Klicken Sie auf **Gelöschte Dateien mit Namen
+  suchen**. Die Box holt gelöschte Dateien zurück, deren Einträge noch im Inhaltsverzeichnis
+  stehen. Sie landen in **Gelöscht**, mit Namen.
+- Fehlt dann noch etwas? **Dateireste ohne Namen suchen** durchsucht die ganze Kopie nach
+  Fotos, Dokumenten, Musik usw. Diese Dateien landen in **Gefunden**, aber **ohne ihre alten
+  Namen und Ordner**. Das dauert lange.
 - `abbild.img` und `abbild.map` können Sie löschen, wenn Sie alles haben. Solange Sie sie
   behalten, kann ein Fachmann später noch mehr versuchen, ohne die defekte Platte erneut zu
   belasten.
@@ -175,20 +204,35 @@ bis die grüne Lampe nicht mehr blinkt. Dann den Stecker ziehen.
    was fertig ist. Darum kann es nach einer Pause genau dort weitermachen.
    Ab jetzt arbeitet die Box **nur noch mit der Kopie**. Die defekte Platte wird geschont.
 2. **Dateien suchen.** Die Box öffnet die Kopie **nur zum Lesen** und sucht die Partitionen
-   (NTFS von Windows, exFAT, FAT, ext4 von Linux). Ist die Partitionstabelle gelöscht, sucht
-   sie in der Kopie nach dem Anfang eines NTFS-Laufwerks (dem „Bootsektor“) und öffnet es dort.
-   Das kann bei großen Platten einige Stunden dauern.
+   (NTFS von Windows, exFAT, FAT, ext4, btrfs, XFS von Linux, HFS+ und APFS von Apple).
+   - **RAID/NAS:** Die Box erkennt an den Kopien, welche Platten zusammengehören, und setzt
+     den Verbund mit `mdadm` aus den Kopien zusammen, auch wenn eine Platte fehlt. Hat eine
+     Kopie Lücken (unlesbare Stellen), lässt die Box sie weg, solange der Verbund ohne sie
+     auskommt; die fehlenden Teile werden aus den anderen Platten berechnet. Auf einem
+     Synology-NAS öffnet sie danach das LVM-Volume.
+   - **Partitionstabelle gelöscht** („Index weg“): Die Box sucht in der Kopie nach den
+     Anfängen von Laufwerken, auch nach deren **Sicherheitskopien** (Ersatz-Superblöcke von
+     ext4, Bootsektor-Kopie von NTFS, Ersatz-Header von HFS+). Das kann einige Stunden dauern.
+   - **Inhaltsverzeichnis kaputt:** Lässt sich ein Laufwerk nicht öffnen, repariert die Box
+     es mit `ntfsfix`, `e2fsck` oder `fsck.hfsplus`, aber **nie in der Kopie selbst**: alle
+     Änderungen landen in einer Wegwerf-Schicht darüber (Device-Mapper-Snapshot), die am Ende
+     gelöscht wird. `abbild.img` bleibt unverändert.
 3. **Dateien retten.** Wurde ein Laufwerk gefunden, kopiert die Box alle Dateien mit Ordnern
-   und Namen nach `Dateien`. Wurde nichts gefunden, sucht
+   und Namen nach `Dateien` (repariert: `Dateien-repariert`). Wurde nichts gefunden, sucht
    [PhotoRec](https://www.cgsecurity.org/wiki/PhotoRec) einzelne Dateien an ihrem typischen
-   Inhalt (z. B. „so fängt ein JPEG-Foto an“) und legt sie in `Gefunden` ab.
+   Inhalt (z. B. „so fängt ein JPEG-Foto an“) und legt sie in `Gefunden` ab. Gelöschte
+   Dateien mit Namen holt auf Wunsch `tsk_recover` aus [The Sleuth Kit](https://sleuthkit.org/)
+   nach `Gelöscht`.
 
 **Schutz der defekten Platte:**
 
 - Jede angeschlossene Platte ist sofort **schreibgeschützt**. Nur die gewählte Zielplatte wird
   beim Start beschreibbar gemacht.
 - Die defekte Platte wird nie eingehängt (also nie wie ein Laufwerk geöffnet).
-- Programme, die Platten automatisch öffnen oder „reparieren“, sind auf der Box nicht installiert.
+- Programme, die Platten automatisch öffnen, sind auf der Box nicht installiert. Die RAID-
+  und LVM-Werkzeuge (`mdadm`, `lvm2`) sind so eingestellt, dass sie **nie von selbst** etwas
+  zusammensetzen; sie sehen nur die Kopien. Ist eine defekte Platte trotzdem vom System
+  belegt, startet die Box nicht.
 - Die SD-Karte der Box kann man nicht auswählen. Defekt und Ziel müssen verschiedene Platten sein.
 - Platten werden über ihre Seriennummer erkannt, nicht über die Reihenfolge beim Einstecken.
 
@@ -198,7 +242,9 @@ bis die grüne Lampe nicht mehr blinkt. Dann den Stecker ziehen.
   Kabel), nicht aus dem Internet. Es gibt keinen Fernzugang und kein SSH.
 - Es gibt **keine Anmeldung**. Jeder im Heimnetz kann die Seite öffnen. Die Box zeigt aber
   keine Dateien an und bietet keine Downloads an. Das Schlimmste, was ein Fremder im Netz tun
-  könnte, ist die **Zielplatte** zu formatieren. Die defekte Platte bleibt immer geschützt.
+  könnte, ist die **Zielplatte** zu formatieren. Defekte Platten sind geschützt: Eine Platte,
+  die einmal als defekt gewählt war, formatiert die Box nie, auch nicht über einen
+  manipulierten Aufruf.
   Nutzen Sie die Box darum nur in einem Netz, dem Sie vertrauen.
 - Die Box installiert Sicherheitsupdates von selbst, solange sie Internet hat.
 
@@ -209,13 +255,16 @@ bis die grüne Lampe nicht mehr blinkt. Dann den Stecker ziehen.
 | `diskrescue.local` öffnet sich nicht | Die Adresse im Router nachsehen (siehe Schritt 1). Prüfen, ob das Netzwerkkabel steckt. |
 | Eine Platte erscheint nicht | Auf **Neu laden** klicken. Anderes USB-Kabel oder anderen Anschluss probieren. Bei 2,5-Zoll-Platten einen USB-Hub mit Netzteil nehmen. |
 | Gelbe Meldung „Zu wenig Strom!“ | Original-Netzteil nehmen. Platten über einen USB-Hub mit eigenem Netzteil anschließen. |
-| „Die Zielplatte ist zu klein“ | Eine größere Zielplatte nehmen (größer als die defekte Platte). |
+| „Die Zielplatte ist zu klein“ | Eine größere Zielplatte nehmen (größer als alle defekten Platten zusammen). |
+| „Für den RAID-Verbund fehlen Platten“ | Die übrigen Platten des Verbunds anschließen, als defekt dazu wählen, **Weitermachen**. |
+| „Eine defekte Platte wird vom System benutzt“ | Box ausschalten, die Platte erst nach dem Start anschließen. |
+| „… war schon einmal als defekt gewählt“ | Schutz vor Verwechslung: Eine Platte, die einmal als defekt gerettet wurde, nimmt die Box nie als Zielplatte und formatiert sie nie. Eine andere Zielplatte nehmen. |
 | „Die Zielplatte muss zuerst formatiert werden“ | Kasten **Zielplatte vorbereiten** benutzen. Achtung: löscht die Zielplatte. |
 | „Zu wenig freier Platz auf der Zielplatte“ | Auf der Zielplatte Platz schaffen oder sie vorbereiten (formatieren). |
 | „Die Zielplatte ist voll“ (nach Schritt 1) | Die Kopie ist fertig, aber für die Dateien reicht der Platz nicht. Eine größere Zielplatte nehmen. |
 | „Eine Platte hat keine eindeutige Kennung“ | Manche billigen USB-Adapter melden keine Seriennummer. Einen anderen Adapter nehmen. |
 | Die Rettung bleibt lange bei derselben Zahl stehen | Normal bei stark beschädigten Stellen. Geduld. Wird es gar nicht besser: **Anhalten**, Einstellung auf „Gar nicht“ stellen, **Weitermachen**. |
-| Nach der Rettung fehlen Dateien | **Zusätzlich gelöschte Dateien suchen** klicken, dann im Ordner `Gefunden` schauen. |
+| Nach der Rettung fehlen Dateien | **Gelöschte Dateien mit Namen suchen**, danach **Dateireste ohne Namen suchen** klicken; dann in `Gelöscht` und `Gefunden` schauen. |
 | Die Platte klackert | Sofort **Anhalten** und **Box ausschalten**. Platte zu einem Datenrettungslabor bringen. |
 
 ## Für Entwickler
@@ -225,16 +274,18 @@ bis die grüne Lampe nicht mehr blinkt. Dann den Stecker ziehen.
 | Pfad | Inhalt |
 |---|---|
 | `rescue/app.py` | Flask-Weboberfläche (Port 80, waitress): Platten, Auswahl, Start/Stopp, `/status` als JSON |
-| `rescue/disks.py` | reine Funktionen: lsblk- und smartctl-JSON auswerten, Auswahl prüfen |
+| `rescue/disks.py` | reine Funktionen: lsblk- und smartctl-JSON auswerten, RAID-Gruppen erkennen, Auswahl prüfen |
 | `rescue/system.py` | alles mit Systemzugriff (lsblk, `/dev/disk/by-id`, Helper, Auftragsstatus); `DISKRESCUE_DEMO` für Testdaten |
 | `rescue/mapfile.py` | Fortschritt aus der ddrescue-Mapdatei |
-| `rescue/ntfsscan.py` | sucht NTFS-Bootsektoren in einem Abbild ohne Partitionstabelle |
+| `rescue/fsscan.py` | sucht Laufwerke in einem Abbild ohne Partitionstabelle (NTFS, ext, HFS+, APFS, exFAT, FAT32), auch über Ersatz-Superblöcke |
+| `rescue/mdscan.py` | wählt die RAID-Kopien aus, die zusammengesetzt werden (lückenhafte zuerst weglassen) |
 | `scripts/helper` | Root-Helper (einziger sudo-Eintrag): `smart`, `format`, `start`, `stop`, `eject`, `poweroff`; prüft jedes Argument |
-| `scripts/job` | die Rettung (ddrescue → Abbild öffnen → rsync / photorec), läuft als `systemd-run`-Unit `diskrescue-job` |
+| `scripts/job` | die Rettung (ddrescue → Abbilder öffnen → RAID/LVM aus Overlays → einhängen oder auf Overlay reparieren → rsync / photorec / tsk_recover), läuft als `systemd-run`-Unit `diskrescue-job` |
+| `scripts/mdadm.conf`, `mdadm-default`, `lvmlocal.conf` | schalten das automatische Zusammensetzen von RAID/LVM ab; LVM sieht nur `/dev/md*` und die eigenen Overlays |
 | `scripts/60-diskrescue-ro.rules` | udev: jede neue Platte ist sofort schreibgeschützt |
 | `scripts/install.sh` | installiert alles auf Raspberry Pi OS Lite (auch ohne Image) |
 | `build/` | pi-gen-Stage, Konfiguration, `screenshots.py` |
-| `tests/` | pytest; der Helper wird mit gefälschten Systemprogrammen getestet |
+| `tests/` | pytest; Helper und Job werden mit gefälschten Systemprogrammen getestet, der Scanner auch mit echten `mkfs.ext4`/`mkntfs`-Abbildern |
 
 Die Weboberfläche läuft als Benutzer `diskrescue` ohne Root-Rechte. Alles mit Root-Rechten
 geht über `scripts/helper`, der Platten nur als `/dev/disk/by-id/…` annimmt und die
@@ -247,7 +298,7 @@ cd Diskrescue
 pip install -e . pytest ruff pyyaml
 ruff check . && pytest -q
 
-# Weboberfläche mit Testdaten ansehen (idle | running | done), ohne Root, ohne Platten:
+# Weboberfläche mit Testdaten ansehen (idle | raid | running | done), ohne Root, ohne Platten:
 DISKRESCUE_DEMO=running DISKRESCUE_PORT=8080 python3 -m rescue
 
 # Bilder in docs/img neu erzeugen:
@@ -264,19 +315,29 @@ python3 build/screenshots.py
 - **Lokal:** siehe Kommentar in `build/config`.
 - **Auf einem vorhandenen Raspberry Pi OS Lite:** `sudo Diskrescue/scripts/install.sh`.
 
-### Bekannte Grenzen (v0.1)
+### Bekannte Grenzen (v0.2)
 
-- Noch **nicht auf echter Hardware getestet**: der photorec-Aufruf ohne Terminal (`/cmd`),
-  der NetworkManager-Fallback auf 169.254.x.x bei direkt angeschlossenem Laptop,
-  SMART hinter verschiedenen USB-Adaptern.
-- Ist der **erste** NTFS-Bootsektor zerstört und nur die Kopie am Ende erhalten, öffnet die
-  Box das Laufwerk nicht, sondern nutzt PhotoRec (Dateien ohne Namen).
-- Keine Restzeit-Anzeige, kein RAID, kein APFS/HFS+, keine BitLocker-Laufwerke.
-- PhotoRec beginnt nach einer Unterbrechung von vorn.
+- Noch **nicht auf echter Hardware getestet**:
+  - der photorec-Aufruf ohne Terminal (`/cmd`),
+  - der NetworkManager-Fallback auf 169.254.x.x bei direkt angeschlossenem Laptop,
+  - SMART hinter verschiedenen USB-Adaptern,
+  - RAID: dass der Pi-Kernel `raid456`, `dm-snapshot` und `hfsplus` mitbringt, dass `mdadm`
+    aus Overlays über schreibgeschützten Loop-Geräten zusammensetzt, LVM-Aktivierung auf
+    Synology-SHR, btrfs von Synology DSM 7,
+  - dass nach dem Start mit angeschlossenen NAS-Platten `/proc/mdstat` leer bleibt
+    (kein automatisches Zusammensetzen), auch im initramfs,
+  - `fsapfsmount` (APFS) und `tsk_recover` auf arm64.
+  - dass `mdadm`, LVM und die FUSE-Programme in der Sandbox der Rettung
+    (`ProtectSystem=strict`, nur Zielplatte und `/run` beschreibbar) laufen.
+- FAT32, exFAT und APFS werden bei gelöschter Partitionstabelle nur über ihren ersten
+  Header gefunden, nicht über Sicherheitskopien.
+- Verschlüsselte Laufwerke, Hardware-RAID, ZFS, btrfs-RAID und Apple Fusion Drive kann die
+  Box nicht öffnen; QNAP (Thin-LVM) und Intel-Onboard-RAID nur mit Glück.
+- Keine Restzeit-Anzeige. PhotoRec beginnt nach einer Unterbrechung von vorn.
 - Die Box muss **von der SD-Karte** starten: Jede USB- und NVMe-Platte wird beim Einstecken
   schreibgeschützt, ein Start von USB/NVMe funktioniert deshalb nicht.
-- „Zusätzlich gelöschte Dateien suchen“ braucht die defekte Platte weiterhin angeschlossen,
-  obwohl nur die Kopie gelesen wird.
+- „Gelöschte Dateien …“ und „Dateireste …“ brauchen die defekten Platten weiterhin
+  angeschlossen, obwohl nur die Kopien gelesen werden.
 
 ## Lizenz
 

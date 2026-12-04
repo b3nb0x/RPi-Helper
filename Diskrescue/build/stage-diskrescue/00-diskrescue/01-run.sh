@@ -19,11 +19,12 @@ on_chroot <<-'CHROOT'
 CHROOT
 
 # The first user only exists because pi-gen needs one: no password login, no SSH.
-# udisks2/lvm2/mdadm would auto-mount or assemble the defective disk: never on this box.
+# udisks2 would auto-mount the defective disk: never on this box (mdadm/lvm2 stay, tamed
+# by install.sh; dmraid is unmaintained, mdadm handles Intel/DDF metadata).
 on_chroot <<-CHROOT
 	passwd -l "${FIRST_USER_NAME}"
 	systemctl disable ssh.service 2>/dev/null || true
-	for p in rpi-connect-lite rpi-connect cloud-init rpi-cloud-init-mods udisks2 lvm2 mdadm dmraid; do
+	for p in rpi-connect-lite rpi-connect cloud-init rpi-cloud-init-mods udisks2 dmraid; do
 		apt-get purge -y "\$p" 2>/dev/null || true
 	done
 	mkdir -p /etc/cloud
