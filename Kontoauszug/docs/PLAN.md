@@ -171,7 +171,13 @@ kann nicht zuverlässig gleichzeitig Hotspot und Client sein). Deshalb:
 2. **Heimnetz-Phase** (unter `http://auszugsbox.local`, weiter im Setup-Modus): Bank → Zugang → TAN →
    Drucker + Testseite → Admin-Passwort festlegen → erste Synchronisierung + Erfolgsmeldung.
 Ist beim Erststart schon ein LAN-Kabel mit Internet angeschlossen (firstboot wartet bis 30 s),
-entfällt die Hotspot-Phase; es wird kein WLAN-Profil angelegt, das Kabel muss stecken bleiben.
+entfällt die Hotspot-Phase. Der Assistent beginnt dann im Heimnetz trotzdem mit Schritt „WLAN“
+(Ersatz, falls das Kabel fehlt; Handy und Kabel bleiben verbunden). „Ich habe kein WLAN“ speichert
+`network.wifi: none` (Admin-Bereich: „Kein WLAN-Rückfall“, Statusseite: „Sicherheit: mittel“). Nach der Hotspot-Phase wird der Schritt
+übersprungen (die Bewertung liegt in `/var/lib/auszugsdruck/network.json` bis zum Abschluss).
+Im Admin-Bereich ändert „WLAN ändern“ das WLAN im Heimnetz. `config.yaml` speichert nur die
+Bewertung (`network.wifi_type`, `wifi_psk`: gut/mittel/schwach), nie das Passwort;
+`assistant/security.py` zeigt daraus plus Live-Fakten die Sicherheitsampel.
 
 ### Rechte-Trennung: Root-Helfer
 Der Assistent läuft als Benutzer `auszugsdruck` (Gruppe `lpadmin`, Port 80 über
@@ -181,16 +187,16 @@ Der Assistent läuft als Benutzer `auszugsdruck` (Gruppe `lpadmin`, Port 80 übe
 | Aktion | Wirkung |
 |---|---|
 | `wifi-scan` | JSON-Liste `[{"ssid","signal","security"}]` auf stdout (aus Cache, wenn Hotspot läuft) |
-| `wifi-test <ssid>` | PSK von stdin; Hotspot aus, verbinden, IP auf stdout, zurück in den Hotspot; Exit≠0 bei Fehler |
-| `wifi-connect <ssid>` | PSK von stdin; endgültig verbinden, Hotspot aus (NM-Verbindung „haushalt“) |
-| `hotspot-on` / `hotspot-off` | Hotspot „Auszugsbox-Setup“ an/aus; `hotspot-on` legt den Marker `/run/auszugsdruck/hotspot-active` an, `hotspot-off` löscht ihn (daran erkennt der Assistent die Hotspot-Phase) |
+| `wifi-test <ssid>` | PSK von stdin; verbinden, IP auf stdout; Exit≠0 bei Fehler. Läuft der Hotspot, geht er dafür aus und danach wieder an; am Kabel bleibt alles, wie es ist |
+| `wifi-connect <ssid>` | PSK von stdin; Profil „haushalt“ mit Autoconnect speichern und verbinden; Hotspot (falls an) aus, Kabel bleibt unberührt |
+| `hotspot-on` / `hotspot-off` | Hotspot „Auszugsbox-Setup“ an/aus; `hotspot-on` legt den Marker `/run/auszugsdruck/hotspot-active` an, `hotspot-off` löscht ihn (daran erkennt der Assistent die Hotspot-Phase); dazu DHCP/DNS in der nft-Kette `hotspot` öffnen bzw. leeren |
 | `apply` | liest config.yaml: Timer-Zeitplan setzen, Timer + Path-Unit aktivieren, SSH gemäß `admin.ssh_enabled`, Setup-Flag löschen, Hotspot aus |
 | `setup-mode` | nur Setup-Flag `/var/lib/auszugsdruck/setup-mode` (Inhalt `admin`) setzen, **kein** Hotspot (Admin-Aktion „Assistent neu“: läuft im Heimnetz, beginnt bei „Bank“, mit Admin-Login) |
 | `reboot` | Neustart |
 
 Setup-Modus aktiv ⇔ keine `config.yaml` **oder** Datei `/var/lib/auszugsdruck/setup-mode` existiert
 und ist jung genug: Inhalt `admin`/`wizard` 2 h, `button` (Reset-Taste, von firstboot gesetzt) 24 h.
-Hotspot nur bei `button` oder wenn die Box offline ist; bei `button` öffnet sich der Assistent ohne Login.
+Hotspot nur bei `button` oder ohne `config.yaml`, wenn die Box offline ist (eine eingerichtete Box ohne Netz zeigt „WLAN fehlt“, auch bei `admin`); bei `button` öffnet sich der Assistent ohne Login.
 Admin-Passwort mindestens 10 Zeichen.
 
 ### Produkt-ID und Geräteschlüssel

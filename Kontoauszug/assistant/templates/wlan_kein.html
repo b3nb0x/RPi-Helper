@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}Kein WLAN{% endblock %}
+{% block main %}
+<h1>Kein WLAN?</h1>
+<p class="big">Gibt es im Haushalt einen Computer, der per Kabel am Router hängt?</p>
+<form method="post" action="{{ url_for('main.step', name='wlan') }}" class="action">{{ csrf_field() }}
+  <input type="hidden" name="rechner" value="ja">
+  <button type="submit" class="button" aria-describedby="h-ja">Ja, es gibt so einen Computer</button>
+  <p class="help" id="h-ja">Dann richten Sie die Box nur an diesem Computer ein. Auch die Statusseite rufen Sie später nur dort auf. Die Box zeigt Ihnen gleich die Adresse.</p>
+</form>
+<form method="post" action="{{ url_for('main.step', name='wlan') }}" class="action">{{ csrf_field() }}
+  <input type="hidden" name="rechner" value="nein">
+  <button type="submit" class="button secondary" aria-describedby="h-nein">Nein, es gibt keinen</button>
+  <p class="help" id="h-nein">Die Box druckt Ihre Auszüge nach der Einrichtung von allein. Die Statusseite erreichen Sie dann nur noch, wenn die Vertrauensperson die Reset-Taste drückt oder mit einem Laptop vorbeikommt.</p>
+</form>
+<p class="notice">In beiden Fällen muss das LAN-Kabel immer gesteckt bleiben. Fehlt es, kann die Box nichts abholen und nichts drucken.</p>
+<p><a class="more" href="{{ url_for('main.step', name='wlan') }}">← Doch ein WLAN eintragen</a></p>
+{% endblock %}

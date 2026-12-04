@@ -3,7 +3,13 @@
 {% block title %}Verbunden{% endblock %}
 {% block main %}
 <h1><span aria-hidden="true">✓</span> Verbunden!</h1>
-<div class="big">
+{% if not hot %}
+<p class="big">Die Box kann sich mit „{{ ssid }}“ verbinden.</p>
+<form method="post" action="{{ url_for('main.step', name='wlan') }}">{{ csrf_field() }}
+  <input type="hidden" name="umschalten" value="1">
+  <button type="submit" class="button">WLAN speichern und weiter</button>
+</form>
+{% else %}<div class="big">
 <p>Bitte verbinden Sie Ihr Handy wieder mit Ihrem WLAN „{{ ssid }}“.</p>
 <p>Öffnen Sie dann: <strong>http://auszugsbox.local</strong>{% if ip %} (oder <strong>http://{{ ip }}</strong>){% endif %}</p>
 </div>
@@ -12,5 +18,6 @@
   <input type="hidden" name="umschalten" value="1">
   <button type="submit" class="button">Jetzt umschalten</button>
 </form>
+{% endif %}
 <p><a class="button secondary" href="{{ url_for('main.step', name='wlan', anders=1) }}">Anderes WLAN wählen</a></p>
 {% endblock %}

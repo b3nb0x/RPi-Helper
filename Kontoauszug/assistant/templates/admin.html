@@ -3,6 +3,11 @@
 {% block title %}Einstellungen{% endblock %}
 {% block main %}
 <h1>Für Vertrauenspersonen</h1>
+<h2>Sicherheit: {{ sec }}</h2>
+<ul class="sec">
+{% for i in items %}<li class="{{ i.level }}"><strong><span aria-hidden="true">{{ {'ok': '✓', 'warn': '!', 'bad': '✗', 'note': '!', 'info': 'i'}[i.level] }}</span> {{ i.label }}: {{ i.text }}</strong>{% if i.todo %}<span class="note">Was tun? {{ i.todo }}</span>{% endif %}</li>
+{% endfor %}</ul>
+<h2>Einstellungen</h2>
 {% macro action(name, label, help, cls="secondary") %}
 <form method="post" action="{{ url_for('main.admin_action', action=name) }}" class="action">{{ csrf_field() }}
   <button type="submit" class="button {{ cls }}" aria-describedby="h-{{ name }}">{{ label }}</button>
@@ -11,7 +16,8 @@
 {% endmacro %}
 {{ action("tan", "Neue TAN-Freischaltung", "Wenn die Bank eine neue TAN möchte (etwa alle 90 bis 180 Tage).", "") }}
 {{ action("zugang", "Zugangsdaten neu eingeben", "Wenn sich Anmeldename oder PIN geändert haben.") }}
-{{ action("assistent", "Assistent neu starten", "Bank, Zugang und Drucker werden neu eingerichtet – hier im Heimnetz. Das WLAN ändern Sie nur mit der Reset-Taste.") }}
+{{ action("wlan", "WLAN ändern", "Das Ersatz-WLAN für den Fall, dass das Kabel fehlt. Geht auch hier im Heimnetz, ohne Reset-Taste.") }}
+{{ action("assistent", "Assistent neu starten", "Bank, Zugang und Drucker werden neu eingerichtet – hier im Heimnetz.") }}
 {{ action("ssh", "SSH ausschalten" if ssh else "SSH einschalten", "Fernzugang für Fachleute. Jetzt: " ~ ("an" if ssh else "aus") ~ ".") }}
 {{ action("neustart", "Box neu starten", "Dauert etwa zwei Minuten.") }}
 {{ action("abmelden", "Abmelden", "Danach braucht es wieder das Passwort.") }}

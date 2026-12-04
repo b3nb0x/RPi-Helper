@@ -94,12 +94,31 @@ def test_invalid_psk_rejected(helper, psk):
 
 
 def test_wifi_test_keeps_psk_off_argv(helper, tmp_path):
-    r = helper("wifi-test", "Haus;WLAN ä", stdin=PSK + "\n")
+    r = helper("wifi-test", "Haus;WLAN ä", stdin=PSK + "\n", STUB_ACTIVE="auszugsbox-setup")
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "192.168.1.5"
     assert PSK not in r.log and "geheim" not in r.log
-    assert "nmcli -w 30 connection up auszugsbox-setup" in r.log.splitlines()[-1]
+    assert "connection add type wifi" in r.log  # hotspot_on ran again at the end
+    assert (tmp_path / "run/auszugsdruck/hotspot-active").exists()
     assert "connection up haushalt-test" in r.log
+
+
+def test_wifi_test_on_cable_box_leaves_hotspot_alone(helper):
+    r = helper("wifi-test", "Haus", stdin=PSK)
+    assert r.returncode == 0 and r.stdout.strip() == "192.168.1.5"
+    assert "auszugsbox-setup" not in r.log and "connection up haushalt-test" in r.log
+    r = helper("wifi-test", "Haus", stdin=PSK, STUB_FAIL_UP="1")
+    assert r.returncode == 1 and "auszugsbox-setup" not in r.log
+
+
+def test_wifi_connect_on_cable_box_keeps_cable(helper, tmp_path):
+    r = helper("wifi-connect", "Haus", stdin=PSK)
+    assert r.returncode == 0 and r.stdout.strip() == "192.168.1.5"
+    assert "auszugsbox-setup" not in r.log and "connection down" not in r.log
+    assert "autoconnect=true" in (
+        tmp_path / "etc/NetworkManager/system-connections/haushalt.nmconnection").read_text()
+    r = helper("wifi-connect", "Haus", stdin=PSK, STUB_FAIL_UP="1")
+    assert r.returncode == 1 and "auszugsbox-setup" not in r.log
 
 
 def test_wifi_test_never_touches_home_profile(helper, tmp_path):
@@ -129,10 +148,10 @@ def test_wifi_connect_hex_psk_and_escaping(helper, tmp_path):
     assert "psk=\\sback\\\\slash\\s\n" in text and "autoconnect=true" in text
 
 
-def test_wifi_connect_failure_restores_hotspot(helper):
-    r = helper("wifi-connect", "Haus", stdin=PSK, STUB_FAIL_UP="1")
+def test_wifi_connect_failure_restores_hotspot(helper, tmp_path):
+    r = helper("wifi-connect", "Haus", stdin=PSK, STUB_FAIL_UP="1", STUB_ACTIVE="auszugsbox-setup")
     assert r.returncode == 1
-    assert r.log.splitlines()[-1] == "nmcli -w 30 connection up auszugsbox-setup"
+    assert "connection add type wifi" in r.log  # hotspot_on ran again
 
 
 def test_wifi_scan_parses_and_caches(helper, tmp_path):

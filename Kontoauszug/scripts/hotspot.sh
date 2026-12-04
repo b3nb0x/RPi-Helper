@@ -15,6 +15,8 @@
 # grep without -q: with pipefail, -q can SIGPIPE nmcli and turn a match into failure
 HOTSPOT_CON=auszugsbox-setup
 HOTSPOT_SSID=Auszugsbox-Setup
+# DHCP/DNS firewall rules, next to this file (installed to /usr/local/lib/auszugsdruck)
+HOTSPOT_NFT=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/nftables-hotspot.nft
 
 hotspot_active() {
 	nmcli -t -f NAME connection show --active | grep -xF "$HOTSPOT_CON" >/dev/null
@@ -35,6 +37,8 @@ hotspot_ensure() {
 # that the hotspot phase is running
 hotspot_on() {
 	hotspot_ensure
+	# not fatal: without the rules the ports stay closed (clients get no address)
+	nft -f "$HOTSPOT_NFT" || echo "hotspot: could not open DHCP/DNS in the firewall" >&2
 	hotspot_active || nmcli -w 30 connection up "$HOTSPOT_CON" >/dev/null
 	install -d -m 0755 "$RUN_DIR"
 	install -m 0644 /dev/null "$RUN_DIR/hotspot-active"
@@ -44,5 +48,6 @@ hotspot_off() {
 	if hotspot_active; then
 		nmcli -w 30 connection down "$HOTSPOT_CON" >/dev/null
 	fi
+	nft flush chain inet filter hotspot 2>/dev/null || true
 	rm -f "$RUN_DIR/hotspot-active"
 }

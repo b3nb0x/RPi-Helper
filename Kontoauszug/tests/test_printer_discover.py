@@ -117,3 +117,15 @@ def test_setup_failure_raises(monkeypatch):
 def test_test_page(calls):
     discover.print_test_page("box")
     assert calls == [["lp", "-d", "box"]]
+
+
+def test_ipps_preferred_over_ipp(calls):
+    out = ("Office\tipp://office.local:631/ipp/print\n"
+           "Old\tipp://old.local:631/ipp/print\n"
+           "Office\tipps://office.local:631/ipp/print\n"
+           "Office\tipp://office.local:631/ipp/print\n")
+    got = discover.parse_ippfind(out)
+    assert [(p["name"], p["uri"]) for p in got] == [
+        ("Office", "ipps://office.local:631/ipp/print"),  # mDNS name kept, order kept
+        ("Old", "ipp://old.local:631/ipp/print")]  # no IPPS announced: ipp stays
+    assert got[0]["host"] == "office.local" and got[0]["ip"] == "10.0.0.7"

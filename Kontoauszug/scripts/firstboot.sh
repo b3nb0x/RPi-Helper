@@ -7,9 +7,9 @@ set -euo pipefail
 
 APP=/opt/auszugsdruck/app
 PY=/opt/auszugsdruck/venv/bin/python
-HELPER=/usr/local/lib/auszugsdruck/helper
 R="" # path prefix for tests only, never as root (same rule as the helper)
 [[ $EUID -eq 0 ]] || R=${AUSZUGSDRUCK_ROOT:-}
+HELPER=$R/usr/local/lib/auszugsdruck/helper
 STATE=$R/var/lib/auszugsdruck
 CONFIG=$R/etc/auszugsdruck/config.yaml
 RUN_DIR=$R/run/auszugsdruck # root-owned tmpfs: never on the SD card
@@ -152,7 +152,10 @@ if [[ -f $STATE/setup-mode && ! -L $STATE/setup-mode ]]; then
 	[[ -z $(find "$STATE/setup-mode" -mmin +"$max_age") ]] || rm -f "$STATE/setup-mode"
 fi
 
-[[ ! -e $CONFIG || -e $STATE/setup-mode ]] || exit 0 # normal operation
+# The open setup WLAN only for a box without config or after a button reset. A configured
+# box that lost its network (also during an admin re-setup) shows "WLAN fehlt" instead.
+flag=$(read_flag)
+[[ ! -e $CONFIG || $flag == button* ]] || exit 0
 
 # Without a Wi-Fi device (PC, VM, wired SBC) the setup runs in the LAN.
 if ! nmcli -t -f TYPE device 2>/dev/null | grep -x wifi >/dev/null; then
@@ -160,9 +163,9 @@ if ! nmcli -t -f TYPE device 2>/dev/null | grep -x wifi >/dev/null; then
 	exit 0
 fi
 
-# Hotspot only after a button reset or when offline. Otherwise (no config yet, or an admin
-# re-setup) the wizard runs in the home LAN at http://auszugsbox.local.
-if [[ $(read_flag) != button* ]] && online_within 30; then
+# Hotspot only after a button reset or when offline. Otherwise (no config yet) the wizard
+# runs in the home LAN at http://auszugsbox.local.
+if [[ $flag != button* ]] && online_within 30; then
 	exit 0
 fi
 # the radio may not be ready yet right after boot: retry until the list is non-empty

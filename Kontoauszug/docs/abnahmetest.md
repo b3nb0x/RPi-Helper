@@ -29,7 +29,9 @@ GPIO 17, eine Uhr.
    erscheint „Auszugsbox-Setup“? (Erwartung: etwa 2 Minuten.)
 4. [ ] **Auf der Konsole prüfen** (nach Schritt 11, siehe oben):
    - `systemctl status auszugsdruck-firstboot auszugsdruck-assistant` → beide ohne Fehler
-   - `sudo nft list ruleset` → eingehend nur 80/22 aus privaten Netzen, mDNS, DHCP/DNS am Hotspot
+   - `sudo nft list ruleset` → eingehend nur 80/22 aus privaten Netzen, mDNS
+   - `sudo nft list chain inet filter hotspot` → Kette ist **leer** (DHCP/DNS nur während des
+     Setup-WLANs offen)
    - `ls -l /run/auszugsdruck/device.key` → vorhanden, `-rw-r----- root auszugsdruck`
    - `ls /var/lib/auszugsdruck/secret.key` → **existiert nicht** (sonst nutzt die Box den
      Ersatzschlüssel)
@@ -39,7 +41,10 @@ GPIO 17, eine Uhr.
    richtige → „Verbunden!“ mit Adresse. Umschalten, Handy zurück ins Heim-WLAN,
    `http://auszugsbox.local` öffnet Schritt 2.
 7. [ ] **LAN-Kabel-Weg.** Karte neu beschreiben, mit LAN-Kabel einschalten: Es erscheint
-   **kein** Hotspot, `http://auszugsbox.local` beginnt bei der Bank.
+   **kein** Hotspot, `http://auszugsbox.local` beginnt bei „WLAN für den Notfall“. Heim-WLAN
+   eintragen → „Verbunden!“, das Handy bleibt verbunden → „WLAN speichern und weiter“ → Bank.
+   Einrichtung fertig machen (Schritte 8–11), dann **Kabel ziehen**: Nach kurzer Zeit ist
+   die Statusseite über WLAN erreichbar, `sudo systemctl start auszugsdruck-sync.service` klappt.
 8. [ ] **Einmal falsche PIN.** Meldung „Anmeldename oder PIN falsch“, die Box versucht es nicht
    selbst noch einmal. Später, falls die gespeicherte PIN falsch wird (zum Beispiel PIN bei der
    Bank geändert): Abruf starten → Status „Zugangsdaten prüfen“, Datei
@@ -57,9 +62,23 @@ GPIO 17, eine Uhr.
 13. [ ] **Drucker aus.** Neuen Auszug in die Warteschlange legen (siehe
     [betrieb.md](betrieb.md#wo-liegen-die-dateien)) → Status „Kein Drucker gefunden“.
     Drucker an → Auszug kommt innerhalb von 15 Minuten.
-14. [ ] **Router aus.** Status „WLAN fehlt“ bzw. „Bank nicht erreichbar“. Router an → wieder
+14. [ ] **Router aus.** Status „WLAN fehlt“ bzw. „Bank nicht erreichbar“. Box neu starten,
+    während der Router aus ist: Es erscheint **kein** „Auszugsbox-Setup“. Router an → wieder
     „Alles gut“ nach dem nächsten Abruf.
 15. [ ] **Reset-Taste und Stromausfall.**
     - Taster beim Einstecken halten: Hotspot und Assistent öffnen sich ohne Passwort.
     - Strom während Abruf und während Druck ziehen: Danach keine halben PDFs in `queue/` oder
       `gedruckt/`, kein Auszug doppelt gedruckt.
+16. [ ] **Hotspot-Weg, dann Kabel.** Box über das Setup-WLAN einrichten (Schritte 5–6), danach
+    ein LAN-Kabel einstecken: `nmcli -t -f NAME,DEVICE connection show --active` zeigt `kabel`,
+    `ip route` nimmt die Standardroute über das Kabel (metric 100). Kabel ziehen → weiter über
+    WLAN.
+17. [ ] **„Ich habe kein WLAN“.** Mit LAN-Kabel neu einrichten, in Schritt 1 „Ich habe kein
+    WLAN“ tippen. „Ja“ → Seite „Merken Sie sich die Adresse“ mit Adresse, weiter zur Bank.
+    „Nein“ (zweiter Durchlauf) → gleich weiter zur Bank. Danach: Statusseite „Sicherheit:
+    mittel“, Admin-Bereich „Kein WLAN-Rückfall“. „WLAN ändern“ im Admin-Bereich trägt ein WLAN
+    nach, ohne Reset-Taste.
+18. [ ] **Sicherheitsanzeige.** Nach der Einrichtung mit WPA2-WLAN, starkem Passwort, SSH aus
+    und `ipps`-Drucker: Statusseite „Sicherheit: gut“. SSH einschalten → „mittel“ (Admin-Bereich:
+    „Fernzugang (SSH): Eingeschaltet“), wieder aus → „gut“. Ein Netzwerkdrucker ohne `ipps`
+    → „mittel“. „Geräte im Netz“ zeigt eine plausible Zahl.

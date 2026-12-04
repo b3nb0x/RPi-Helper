@@ -66,7 +66,9 @@ Was sonst noch passiert:
 
 - **NetworkManager nur für WLAN.** War NetworkManager noch nicht installiert, verwaltet er nur
   WLAN-Geräte (`/etc/NetworkManager/conf.d/90-auszugsdruck-wifi-only.conf`). Ihre bisherige
-  Kabelverbindung (ifupdown oder systemd-networkd) bleibt, wie sie ist.
+  Kabelverbindung (ifupdown oder systemd-networkd) bleibt, wie sie ist. Das Kabelprofil
+  `kabel` des Pi legt `install.sh` hier nicht an. Verwaltet NetworkManager das Kabel nicht, zeigt
+  die Sicherheitsanzeige bei „Verbindung jetzt“ nur ein WLAN oder „Unbekannt“.
 - **TPM-Bibliotheken.** Die tss2-Bibliotheken, die `systemd-creds` für das TPM braucht,
   installiert `install.sh` mit, wenn Debian sie anbietet.
 - Am Ende nennt `install.sh` die Adresse des Assistenten und die IP-Adressen. Hat der Rechner
@@ -91,8 +93,11 @@ nur aus privaten Netzen zu.
 Öffnen Sie im Browser `http://<rechnername>.local` (mit `--hostname`:
 `http://auszugsbox.local`) oder `http://<IP-Adresse>`.
 
-Ohne WLAN-Gerät gibt es kein Setup-WLAN: Der Assistent beginnt gleich bei **Schritt 2: Bank**.
-Der Ablauf ist danach derselbe wie beim Pi, siehe [einrichtung.md](einrichtung.md#schritt-2-bank).
+Ohne WLAN-Gerät gibt es kein Setup-WLAN. Der Assistent beginnt trotzdem mit **Schritt 1:
+WLAN** (als Ersatz für das Kabel). Ohne WLAN-Gerät tippen Sie dort auf „Ich habe kein WLAN“ und
+beantworten die Frage nach dem Computer. Die Sicherheitsanzeige zeigt danach „Kein
+WLAN-Rückfall“ (Wort: mittel). Der Ablauf ist danach derselbe wie beim Pi, siehe
+[einrichtung.md](einrichtung.md#schritt-2-bank).
 
 ## Produkt-ID für FinTS
 
@@ -134,11 +139,12 @@ nutzt die Box ein später hinzugefügtes TPM nicht (sonst würden die alten Date
 
 - **Keine Reset-Taste.** PCs und VMs haben keine GPIO-Stifte. Bank oder Drucker ändern Sie über
   „Assistent neu starten“ im Bereich „Für Vertrauenspersonen“ (Anmeldung mit dem Admin-Passwort).
-  Das WLAN ändern Sie als root mit `nmcli`. Für ein vergessenes Admin-Passwort gibt es ohne Taste
-  keinen vorgesehenen Weg.
+  Das WLAN ändern Sie dort mit „WLAN ändern“. Für ein vergessenes Admin-Passwort gibt es ohne
+  Taste keinen vorgesehenen Weg.
 - **Setup-WLAN nur mit WLAN-Karte, die NetworkManager verwaltet.** Ohne eine solche Karte läuft
   die Einrichtung immer im Kabelnetz. Mit WLAN-Karte startet das Setup-WLAN „Auszugsbox-Setup“,
-  wenn die Box beim ersten Start keine Internetverbindung findet.
+  wenn die Box beim ersten Start keine Internetverbindung findet. Eine eingerichtete Box öffnet
+  es nie von selbst, auch nicht ohne Netz (eine Reset-Taste gibt es hier nicht).
 - **USB-Drucker in einer VM** müssen Sie per USB-Durchreichung (Passthrough) an die VM geben.
   Wie beim Pi gehen per USB nur HP-Drucker, die HPLIP kennt.
 - **Getestet** wird in der CI nur die Installation selbst (Debian-13-Container auf amd64 und

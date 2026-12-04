@@ -13,7 +13,7 @@ from flask.testing import FlaskClient
 from werkzeug.security import generate_password_hash
 
 from assistant import app as appmod
-from assistant import blz, system
+from assistant import blz, security, system
 from common import config, paths
 from common import secrets as secrets_store
 
@@ -35,6 +35,9 @@ def env(monkeypatch):
     monkeypatch.setenv("AUSZUGSDRUCK_PRODUCT_ID", "TESTPRODUCT")
     monkeypatch.setattr(appmod, "SWITCH_DELAY", 0)
     monkeypatch.setattr(appmod, "THROTTLE", 0)
+    monkeypatch.setattr(security, "_run", lambda *a: None)  # never ask the test machine
+    monkeypatch.setattr(security, "has_wifi_device", lambda: True)
+    monkeypatch.setitem(appmod._sec_cache, "v", None)  # public rating cache starts empty
     # keep the real secrets crypto, but never ask the Pi's OTP
     monkeypatch.setattr(secrets_store, "_device_key", lambda: None)
 
@@ -58,7 +61,7 @@ def helper(monkeypatch):
     def run(action, arg=None, psk=None, timeout=120):
         calls.append((action, arg, psk))
         if action == "wifi-test":
-            if psk != "richtig123":
+            if not (psk or "").startswith("richtig123"):
                 raise system.HelperError(action)
             return "192.168.178.50\n"
         return ""
@@ -95,6 +98,7 @@ def write_config(**admin):
                                   "fints_url": "https://x.example", "product_id": "P",
                                   "tan_mechanism": "912"},
            "printer": {"queue": "auszugsbox", "uri": "ipp://p", "driver": "everywhere"},
+           "network": {"wifi": "ok", "wifi_type": "wpa2", "wifi_psk": "gut"},
            "admin": {"password_hash": generate_password_hash("geheim-123", method="scrypt"),
                      "ssh_enabled": False, **admin}}
     config.save(dict(config.DEFAULTS, **cfg))
@@ -157,7 +161,7 @@ def test_helper_failure(monkeypatch):
 
 def test_setup_mode_switch(root):
     c = client()
-    assert c.get("/").headers["Location"].endswith("/schritt/bank")
+    assert c.get("/").headers["Location"].endswith("/schritt/wlan")
     write_config()
     assert "So geht es Ihrer Box" in client().get("/").get_data(as_text=True)
     (paths.STATE_DIR / "setup-mode").touch()
@@ -350,11 +354,128 @@ def test_wlan_step_wrong_then_right_password(helper, hotspot):
     assert helper[-1] == ("wifi-connect", "Zuhause", "richtig123")
 
 
-def test_home_phase_cannot_open_wlan_step(helper):
-    assert client().get("/schritt/wlan").status_code == 302
+def test_lan_setup_starts_with_wlan_and_blocks_bank(helper):
+    c = client()
+    assert c.get("/").headers["Location"].endswith("/schritt/wlan")
+    assert c.get("/schritt/bank").headers["Location"].endswith("/schritt/wlan")
+    page = c.get("/schritt/wlan").get_data(as_text=True)
+    assert "Schritt 1 von 7" in page and "Ich habe kein WLAN" in page
+    assert "Auszugsbox-Setup" not in page  # that notice is only for the hotspot phase
+
+
+def test_lan_wlan_saved_without_switching_and_rated(helper):
+    c = client()
+    token = csrf(c, "/schritt/wlan")
+    c.get("/schritt/wlan")
+    c.post("/schritt/wlan", data={"csrf": token, "ssid": "Zuhause", "psk": "richtig123"})
+    page = wait(c, "/schritt/wlan", "Einen Moment").get_data(as_text=True)
+    assert "Verbunden!" in page and "Handy" not in page and "richtig123" not in page
+    r = c.post("/schritt/wlan", data={"csrf": token, "umschalten": "1"})
+    assert r.headers["Location"].endswith("/schritt/bank")
+    assert ("wifi-connect", "Zuhause", "richtig123") in helper
+    (w,) = c.application.wizards.values()
+    assert w["network"] == {"wifi": "ok", "wifi_type": "wpa2", "wifi_psk": "mittel"}
+    assert "richtig123" not in repr(w)
+
+
+def test_hotspot_phase_leaves_rating_for_the_lan_phase(helper, hotspot):
+    c = client("http://10.42.0.1", **HOTSPOT)
+    token = csrf(c, "/schritt/wlan")
+    page = c.get("/schritt/wlan").get_data(as_text=True)
+    assert "Ich habe kein WLAN" not in page
+    c.post("/schritt/wlan", data={"csrf": token, "ssid": "Zuhause", "psk": "richtig123"})
+    wait(c, "/schritt/wlan", "Einen Moment")
+    c.post("/schritt/wlan", data={"csrf": token, "umschalten": "1"})
+    for _ in range(100):  # written by the switch thread after wifi-connect succeeded
+        if (paths.STATE_DIR / "network.json").exists() and \
+                (paths.STATE_DIR / "network.json").stat().st_size:
+            break
+        time.sleep(0.02)
+    assert yaml.safe_load((paths.STATE_DIR / "network.json").read_text()) == {
+        "wifi": "ok", "wifi_type": "wpa2", "wifi_psk": "mittel"}
+    hotspot.unlink()
+    assert client().get("/").headers["Location"].endswith("/schritt/bank")
+
+
+def test_no_wlan_escape_asks_about_computer(helper):
+    c = client()
+    page = c.get("/schritt/wlan?kein=1").get_data(as_text=True)
+    assert "Computer, der per Kabel am Router hängt?" in page and "Reset-Taste" in page
+    token = csrf(c, "/schritt/wlan")
+    r = c.post("/schritt/wlan", data={"csrf": token, "rechner": "ja"})
+    assert "http://auszugsbox.local" in r.get_data(as_text=True)
+    assert "/schritt/bank" in r.get_data(as_text=True)
+    (w,) = c.application.wizards.values()
+    assert w["network"] == {"wifi": "none", "computer": True}
+    assert c.get("/schritt/bank").status_code == 200
+    c = client()
+    token = csrf(c, "/schritt/wlan")
+    r = c.post("/schritt/wlan", data={"csrf": token, "rechner": "nein"})
+    assert r.headers["Location"].endswith("/schritt/bank")
+    (w,) = c.application.wizards.values()
+    assert w["network"] == {"wifi": "none", "computer": False}
+    r = c.post("/schritt/wlan", data={"csrf": token, "rechner": "vielleicht"})
+    assert "Kein WLAN?" in r.get_data(as_text=True)
+
+
+def test_admin_changes_wlan_in_lan(helper):
+    write_config()
+    c = client()
+    login(c)
+    token = csrf(c, "/admin")
+    assert "WLAN ändern" in c.get("/admin").get_data(as_text=True)
+    r = c.post("/admin/wlan", data={"csrf": token})
+    assert r.headers["Location"].endswith("/schritt/wlan")
+    c.post("/schritt/wlan", data={"csrf": token, "ssid": "Zuhause",
+                                  "psk": "richtig123-Und-sehr-lang"})
+    wait(c, "/schritt/wlan", "Einen Moment")
+    page = c.post("/schritt/wlan", data={"csrf": token, "umschalten": "1"}).get_data(
+        as_text=True)
+    assert "WLAN gespeichert" in page
+    assert config.load()["network"]["wifi_psk"] == "gut"
+    assert ("wifi-connect", "Zuhause", "richtig123-Und-sehr-lang") in helper
+    assert c.application.wizards == {}
+
+
+def test_admin_wlan_needs_login(helper):
+    write_config()
+    assert client().post("/admin/wlan", data={"csrf": "x"}).status_code in (302, 400)
+    assert not any(h[0] == "wifi-connect" for h in helper)
+
+
+def test_wifi_connect_failure_in_lan_shows_error(monkeypatch, helper):
+    write_config()
+    c = client()
+    login(c)
+    token = csrf(c, "/admin")
+    c.post("/admin/wlan", data={"csrf": token})
+    c.post("/schritt/wlan", data={"csrf": token, "ssid": "Zuhause", "psk": "richtig123"})
+    wait(c, "/schritt/wlan", "Einen Moment")
+
+    def boom(*a, **kw):
+        raise system.HelperError("wifi-connect")
+
+    monkeypatch.setattr(system, "run", boom)
+    page = c.post("/schritt/wlan", data={"csrf": token, "umschalten": "1"}).get_data(
+        as_text=True)
+    assert "nicht speichern" in page and 'role="alert"' in page
+
+
+def test_security_shown_on_status_and_admin(monkeypatch):
+    write_config(ssh_enabled=True)
+    monkeypatch.setattr(security, "_run", lambda *a: "active\n" if a[0] == "systemctl" else None)
+    c = client()
+    assert "Sicherheit: mittel" in c.get("/").get_data(as_text=True)  # ssh on, printer plain
+    login(c)
+    page = c.get("/admin").get_data(as_text=True)
+    assert "Sicherheit: mittel" in page and "Fernzugang (SSH): Eingeschaltet" in page
+    assert "unverschlüsselt (HTTP)" in page and "Was tun?" in page
+    assert "Stark" in page and "psk" not in page.lower()
 
 
 def go_to_tan(c):
+    token = csrf(c, "/schritt/wlan")
+    c.post("/schritt/wlan", data={"csrf": token, "rechner": "nein"})  # LAN, no WLAN
     token = csrf(c, "/schritt/bank")
     page = c.post("/schritt/bank", data={"csrf": token, "iban": make_iban("10020030")})
     assert "Beispielbank Nord" in page.get_data(as_text=True)
@@ -413,6 +534,7 @@ def test_wizard_happy_path(helper, bank, printers, monkeypatch, caplog):
     cfg = yaml.safe_load(paths.CONFIG.read_text())
     assert cfg["bank"]["blz"] == "10020030" and cfg["printer"]["driver"] == "hplip"
     assert cfg["admin"]["password_hash"].startswith("scrypt:")
+    assert cfg["network"] == {"wifi": "none", "computer": False}
     assert ("apply", None, None) in helper
     assert not (paths.STATE_DIR / "setup-mode").exists()
     assert c.application.wizards == {}  # PIN and fints data forgotten
@@ -823,3 +945,84 @@ def test_creds_mode_wrong_pin_without_old_secrets_deletes_saved(bank):
         w = {"mode": "creds", "secrets": {"pin": "1"}}
         _, resp = appmod.bank_call(w, appmod.progress(w, "tan"), bad)
     assert resp and not paths.SECRETS.exists()
+
+
+def test_public_status_is_cached_and_skips_live_facts(monkeypatch):
+    write_config()
+    calls = []
+    monkeypatch.setattr(security, "_run", lambda *a: calls.append(a[0]) or None)
+    c = client()
+    assert c.get("/").status_code == 200 and c.get("/").status_code == 200
+    assert calls == ["systemctl"]  # once, no nmcli / ip neigh
+    monkeypatch.setitem(appmod._sec_cache, "t", appmod._sec_cache["t"] - 61)
+    c.get("/")
+    assert calls == ["systemctl", "systemctl"]
+
+
+def test_failed_switch_leaves_no_rating(monkeypatch, helper, hotspot):
+    def run(action, arg=None, psk=None, timeout=120):
+        if action == "wifi-connect":
+            raise system.HelperError(action)
+        return "192.168.178.50\n"
+
+    monkeypatch.setattr(system, "run", run)
+    c = client("http://10.42.0.1", **HOTSPOT)
+    token = csrf(c, "/schritt/wlan")
+    c.post("/schritt/wlan", data={"csrf": token, "ssid": "Zuhause", "psk": "richtig123"})
+    wait(c, "/schritt/wlan", "Einen Moment")
+    c.post("/schritt/wlan", data={"csrf": token, "umschalten": "1"})
+    time.sleep(0.2)
+    assert not (paths.STATE_DIR / "network.json").exists()
+
+
+def test_stale_rating_removed_by_new_hotspot_wizard_or_age(helper, hotspot):
+    paths.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    f = paths.STATE_DIR / "network.json"
+    f.write_text('{"wifi": "ok"}')
+    client().get("/")  # LAN phase after a switch keeps it
+    assert appmod.pending_network() == {"wifi": "ok"}
+    c = client("http://10.42.0.1", **HOTSPOT)
+    c.get("/schritt/wlan")  # new wizard in the hotspot phase drops it
+    assert not f.exists()
+    f.write_text('{"wifi": "ok"}')
+    old = time.time() - appmod.FLAG_MAX_AGE - 5
+    os.utime(f, (old, old))
+    assert appmod.pending_network() is None and not appmod.network_known()
+
+
+def test_rechner_post_ignored_in_hotspot_and_admin_mode(helper, hotspot):
+    c = client("http://10.42.0.1", **HOTSPOT)
+    token = csrf(c, "/schritt/wlan")
+    c.post("/schritt/wlan", data={"csrf": token, "rechner": "nein"})
+    (w,) = c.application.wizards.values()
+    assert "network" not in w and w["reached"] == 0
+
+
+def test_repeated_umschalten_redirects_instead_of_500(helper):
+    c = client()
+    token = csrf(c, "/schritt/wlan")
+    c.post("/schritt/wlan", data={"csrf": token, "ssid": "Zuhause", "psk": "richtig123"})
+    wait(c, "/schritt/wlan", "Einen Moment")
+    c.post("/schritt/wlan", data={"csrf": token, "umschalten": "1"})
+    r = c.post("/schritt/wlan", data={"csrf": token, "umschalten": "1"})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/schritt/bank")
+
+
+def test_admin_wlan_does_not_load_secrets(monkeypatch, helper):
+    write_config()
+    c = client()
+    login(c)
+    token = csrf(c, "/admin")
+
+    def boom():
+        raise AssertionError("secrets loaded")
+
+    monkeypatch.setattr(secrets_store, "load", boom)
+    r = c.post("/admin/wlan", data={"csrf": token})
+    assert r.headers["Location"].endswith("/schritt/wlan")
+
+
+def test_cable_only_machine_skips_wlan_step(helper, monkeypatch):
+    monkeypatch.setattr(security, "has_wifi_device", lambda: False)
+    c = client()
+    assert c.get("/").headers["Location"].endswith("/schritt/bank")

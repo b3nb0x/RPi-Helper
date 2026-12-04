@@ -127,6 +127,7 @@ fi
 install -d -m 0755 "$LIB"
 install -m 0755 "$APP/scripts/helper" "$LIB/helper"
 install -m 0644 "$APP/scripts/hotspot.sh" "$LIB/hotspot.sh"
+install -m 0644 "$APP/scripts/nftables-hotspot.nft" "$LIB/nftables-hotspot.nft"
 install -m 0644 -t "$UNITS" "$APP"/scripts/systemd/*.service "$APP"/scripts/systemd/*.timer \
 	"$APP"/scripts/systemd/*.path
 visudo -cf "$APP/scripts/sudoers-auszugsdruck" >/dev/null
@@ -149,6 +150,19 @@ if [[ $SET_HOSTNAME == 1 ]] || is_pi; then
 	else
 		printf '127.0.1.1\tauszugsbox\n' >>/etc/hosts
 	fi
+fi
+
+# Pi: a cable plugged in later (also next to the home WLAN) must just work. NM would make an
+# in-memory "Wired connection 1" anyway, unless a config sets no-auto-default; this profile
+# does not depend on that. Metric 100 < Wi-Fi's 600: the cable wins. Generic Debian keeps
+# its own wired setup (see the wifi-only conf above). /etc/rpi-issue (written by pi-gen):
+# in the image build chroot /proc/device-tree is the build host's, so is_pi is false there.
+KABEL=/etc/NetworkManager/system-connections/kabel.nmconnection
+if { [[ -e /etc/rpi-issue ]] || is_pi; } && [[ ! -e $KABEL ]]; then
+	mkdir -p "${KABEL%/*}"
+	(umask 077 && printf '%s\n' '[connection]' 'id=kabel' 'uuid=5b0f3c1e-8a52-4d0e-9a51-6f1d2c7e4b10' \
+		'type=ethernet' 'autoconnect=true' '' '[ethernet]' '' '[ipv4]' 'method=auto' \
+		'route-metric=100' '' '[ipv6]' 'method=auto' 'route-metric=100' >"$KABEL")
 fi
 
 # Pi OS keeps WLAN rfkill-blocked until a country is set; the hotspot needs it

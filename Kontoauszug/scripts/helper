@@ -144,7 +144,10 @@ wifi_scan() {
 
 wifi_test() {
 	# Separate profile: a failed or abandoned test must never replace a working home profile.
-	local ip="" rc=1 con=$HOME_CON-test
+	# On a cable box there is no hotspot: only bring the test profile up next to the cable
+	# (NetworkManager keeps the wired route first) and never touch the hotspot.
+	local ip="" rc=1 con=$HOME_CON-test was_hotspot=false
+	hotspot_active && was_hotspot=true
 	write_profile "$1" "$PSK" false "$con"
 	hotspot_off
 	if nmcli -w 40 connection up "$con" >/dev/null 2>&1 && ip=$(home_ip "$con"); then
@@ -153,16 +156,18 @@ wifi_test() {
 	nmcli connection down "$con" >/dev/null 2>&1 || true
 	rm -f "$NM_DIR/$con.nmconnection"
 	nmcli connection reload || true
-	hotspot_on
+	if $was_hotspot; then hotspot_on; fi
 	[[ $rc -eq 0 ]] || die 1 "connection failed"
 	printf '%s\n' "$ip"
 }
 
 wifi_connect() {
-	write_profile "$1" "$PSK" true
+	local was_hotspot=false
+	hotspot_active && was_hotspot=true
+	write_profile "$1" "$PSK" true # autoconnect: also the fallback when the cable is missing
 	hotspot_off
 	if ! nmcli -w 40 connection up "$HOME_CON" >/dev/null 2>&1; then
-		hotspot_on || true # keep the box reachable for another try
+		if $was_hotspot; then hotspot_on || true; fi # keep the box reachable for another try
 		die 1 "connection failed"
 	fi
 	home_ip || true

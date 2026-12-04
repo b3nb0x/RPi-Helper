@@ -26,10 +26,23 @@ Sie sehen:
 - die wichtigste Meldung (Tabelle der Meldungen im [Readme](../Readme.md#im-alltag)),
 - wann die Box zuletzt bei der Bank war,
 - wann sie zuletzt gedruckt hat,
-- wie viele Auszüge auf den Druck warten.
+- wie viele Auszüge auf den Druck warten,
+- „Sicherheit: gut“, „mittel“ oder „schwach“. Die Einzelheiten stehen im Bereich „Für
+  Vertrauenspersonen“ (siehe [sicherheit.md](sicherheit.md#sicherheitsanzeige)).
 
 Sind mehrere Dinge gestört, zeigt die Box das Wichtigste zuerst, in dieser Reihenfolge:
 Einrichtung nötig, WLAN fehlt, Bank nicht erreichbar, Neue TAN nötig, Kein Drucker gefunden.
+
+## Kabel und WLAN
+
+- **Kabel jederzeit:** Ein LAN-Kabel zum Router können Sie auch später einstecken. Die Box nimmt
+  dann das Kabel und behält das WLAN als Ersatz. Ziehen Sie das Kabel, arbeitet sie über das
+  WLAN weiter (auf dem Pi über das Profil `kabel`, das `install.sh` anlegt).
+- **Netz weg:** Eine eingerichtete Box öffnet **kein** Setup-WLAN, wenn das Netz fehlt. Die
+  Statusseite (falls erreichbar) zeigt „WLAN fehlt“. Prüfen Sie Router und Kabel.
+- **Neues WLAN:** Ist die Box noch erreichbar (zum Beispiel per Kabel), nehmen Sie „WLAN ändern“
+  im Bereich für Vertrauenspersonen. Ist sie gar nicht erreichbar, hilft nur die
+  [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht).
 
 ## Der Bereich „Für Vertrauenspersonen“
 
@@ -37,11 +50,14 @@ Auf der Statusseite unten: „Für Vertrauenspersonen“. Dort melden Sie sich m
 Schritt 6 der Einrichtung an. Nach 5 falschen Versuchen ist die Anmeldung 5 Minuten gesperrt.
 Nach 15 Minuten ohne Klick (spätestens nach 2 Stunden) werden Sie abgemeldet.
 
+Oben steht die **Sicherheitsanzeige** mit allen Punkten und, wo nötig, „Was tun?“.
+
 | Schaltfläche | Wann? | Was passiert? |
 |---|---|---|
 | **Neue TAN-Freischaltung** | Meldung „Neue TAN nötig“ (etwa alle 90 bis 180 Tage) | Nur der TAN-Schritt der Einrichtung. Danach holt die Box sofort die Auszüge ab. |
 | **Zugangsdaten neu eingeben** | Meldung „Zugangsdaten prüfen“, oder PIN/Anmeldename haben sich geändert | Anmeldename, PIN und danach TAN neu. Bei falscher PIN bleiben die alten Daten erhalten. |
-| **Assistent neu starten** | Neuer Drucker, andere Bank | Der Assistent läuft im Heimnetz (kein eigenes WLAN) und beginnt bei der Bank. Er fragt wieder nach dem Passwort. Die alten Daten gelten weiter, bis er fertig ist. Nach 2 Stunden ohne Abschluss verfällt er. **Neues WLAN geht nur mit der [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht).** |
+| **WLAN ändern** | Neuer Router, neues WLAN-Passwort, oder „Kein WLAN-Rückfall“ | Nur der WLAN-Schritt, hier im Heimnetz, ohne Reset-Taste. Die Box prüft das WLAN und speichert es; ein Kabel hat weiter Vorrang. |
+| **Assistent neu starten** | Neuer Drucker, andere Bank | Der Assistent läuft im Heimnetz (kein eigenes WLAN) und beginnt bei der Bank. Er fragt wieder nach dem Passwort. Die alten Daten gelten weiter, bis er fertig ist. Nach 2 Stunden ohne Abschluss verfällt er. Ist die Box nicht im Netz, geht das nur mit der [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht). |
 | **SSH einschalten / ausschalten** | Nur für Fachleute, zur Fehlersuche | Schaltet den Fernzugang SSH (Port 22, nur aus dem Heimnetz) an oder aus. Standard: aus. |
 | **Box neu starten** | Wenn etwas hängt | Neustart, dauert etwa zwei Minuten. |
 | **Abmelden** | Am Ende | Beendet die Anmeldung. |
@@ -59,7 +75,7 @@ nach der Fehlersuche wieder aus.
 
 | Pfad | Inhalt |
 |---|---|
-| `/etc/auszugsdruck/config.yaml` | Einstellungen (Bank, Drucker, Zeitplan, Passwort-Hash). Keine PIN. |
+| `/etc/auszugsdruck/config.yaml` | Einstellungen (Bank, Drucker, Zeitplan, Passwort-Hash, Bewertung des WLANs). Keine PIN, kein WLAN-Passwort. |
 | `/etc/default/auszugsdruck` | FinTS-Produkt-ID, vom Bau des Abbilds (gehört root) |
 | `/run/auszugsdruck/device.key` | Geräteschlüssel, bei jedem Start aus dem OTP-Speicher abgeleitet; nur im Arbeitsspeicher |
 | `/var/lib/auszugsdruck/secrets.bin` | Anmeldename, PIN und Bank-Sitzungsdaten, verschlüsselt |
@@ -68,6 +84,7 @@ nach der Fehlersuche wieder aus.
 | `/var/lib/auszugsdruck/gedruckt/JJJJ-MM/` | gedruckte Auszüge, nach Monat; nach 90 Tagen gelöscht |
 | `/var/lib/auszugsdruck/defekt/` | Dateien, die kein gültiges PDF waren (werden nicht gedruckt) |
 | `/var/lib/auszugsdruck/status/` | Statusdateien `network.json`, `sync.json`, `printer.json` |
+| `/var/lib/auszugsdruck/network.json` | nur während der Einrichtung: Bewertung des im Setup-WLAN eingetragenen WLANs; wird am Ende gelöscht |
 | `/var/lib/auszugsdruck/state.db` | Liste der schon abgerufenen Auszüge |
 | `/var/lib/auszugsdruck/auth_failed` | Merker: Bank hat die Anmeldung abgelehnt; kein weiterer Abruf, bis die TAN-Freischaltung im Assistenten klappt |
 | `/var/lib/auszugsdruck/setup-mode` | Merker: Einrichtung läuft (`admin`/`wizard`: verfällt nach 2 Stunden, `button`: nach 24 Stunden) |

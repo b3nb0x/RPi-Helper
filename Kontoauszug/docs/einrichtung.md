@@ -34,11 +34,16 @@ Legen Sie bereit:
 
 Stecken Sie dann das Netzteil in die Box. Warten Sie etwa zwei Minuten.
 
-**Mit LAN-Kabel geht es einfacher:** Ist die Box beim Einschalten mit einem Netzwerkkabel am
-Router angeschlossen und im Internet, öffnet sie kein eigenes WLAN. Schritt 1 fällt weg. Öffnen
-Sie auf dem Handy (im Heim-WLAN) gleich `http://auszugsbox.local`; der Assistent beginnt bei
-Schritt 2. **Das Kabel muss danach immer stecken bleiben**, denn die Box richtet so kein WLAN
-ein. Das ist auch sicherer: Das offene WLAN „Auszugsbox-Setup“ entfällt.
+**Mit LAN-Kabel:** Ist die Box beim Einschalten mit einem Netzwerkkabel am Router angeschlossen
+und im Internet, öffnet sie kein eigenes WLAN. Öffnen Sie auf dem Handy (im Heim-WLAN) gleich
+`http://auszugsbox.local`. Der Assistent beginnt trotzdem mit Schritt 1 „WLAN“: Tragen Sie Ihr
+Heim-WLAN als Ersatz ein, falls das Kabel einmal fehlt. Das Handy bleibt dabei verbunden, das
+Kabel bleibt gesteckt. Haben Sie kein WLAN, tippen Sie auf „Ich habe kein WLAN“. Die Box fragt
+dann, ob im Haushalt ein Computer per Kabel am Router hängt. Mit „Ja“ richten Sie die Box und
+später die Statusseite nur an diesem Computer ein (die Box zeigt die Adresse). Mit „Nein“ druckt
+die Box nach der Einrichtung von allein; die Statusseite erreichen Sie dann nur noch mit der
+Reset-Taste oder mit einem Laptop. In beiden Fällen muss das Kabel immer stecken bleiben, und der
+Bereich für Vertrauenspersonen zeigt „Kein WLAN-Rückfall“ (Statusseite: „Sicherheit: mittel“).
 
 ## Schritt 1: WLAN
 
@@ -65,7 +70,8 @@ Luft. Machen Sie diesen Schritt deshalb zügig.
 
 - **„Auszugsbox-Setup“ erscheint nicht:** Warten Sie noch zwei Minuten. Suchen Sie auf dem Handy
   erneut nach WLANs. Hilft das nicht: Netzteil ziehen, 10 Sekunden warten, wieder einstecken.
-  Steckt ein LAN-Kabel? Dann öffnet die Box kein eigenes WLAN; gehen Sie zu Schritt 2.
+  Steckt ein LAN-Kabel? Dann öffnet die Box kein eigenes WLAN; öffnen Sie im Heim-WLAN
+  `http://auszugsbox.local` (siehe „Mit LAN-Kabel“ oben).
   War die Box schon einmal eingerichtet? Dann siehe [Reset-Taste](#reset-taste-wenn-gar-nichts-mehr-geht).
 - **Die Seite öffnet sich nicht von selbst:** Geben Sie im Browser `http://10.42.0.1` ein.
   Achten Sie auf `http://` (ohne „s“). Manche Handys fragen „Ohne Internet verbunden bleiben?“:
@@ -217,8 +223,9 @@ für die TAN.
 
 Wenn ein Taster an der Box angeschlossen ist (an GPIO 17 und Masse), können Sie die Einrichtung
 neu starten. Das hilft zum Beispiel, wenn sich das WLAN geändert hat oder das Passwort für die
-Vertrauensperson vergessen ist. Ein neues WLAN geht **nur** so; „Assistent neu starten“ im
-Bereich für Vertrauenspersonen beginnt erst bei der Bank.
+Vertrauensperson vergessen ist. Ein neues WLAN können Sie auch ohne Reset-Taste ändern: Im Bereich für
+Vertrauenspersonen gibt es „WLAN ändern“ (im Heimnetz, mit Passwort). „Assistent neu starten“
+beginnt erst bei der Bank.
 
 1. Ziehen Sie das Netzteil.
 2. Halten Sie den Taster gedrückt.

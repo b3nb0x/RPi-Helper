@@ -111,3 +111,43 @@ def test_reset_button_exits_quietly_without_device_tree(box):
     r = box("--reset-button")
     assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
     assert not (box.root / "var/lib/auszugsdruck/setup-mode").exists()
+
+
+@pytest.fixture
+def wifi_box(box):
+    """A box with Wi-Fi that is offline; the helper only logs what it is asked to do."""
+    fake(box.bin, "nmcli", """echo "nmcli $*" >>"$LOG"
+case "$*" in
+"-t -f TYPE device") echo wifi ;;
+"networking connectivity check") echo none ;;
+esac""")
+    fake(box.bin, "ip", "exit 0")  # no default route
+    helper = box.root / "usr/local/lib/auszugsdruck/helper"
+    helper.parent.mkdir(parents=True)
+    helper.write_text('#!/bin/bash\necho "helper $*" >>"$LOG"\n'
+                      '[[ $1 != wifi-scan ]] || echo \'["x"]\'\n')
+    helper.chmod(0o755)
+    box.config = box.root / "etc/auszugsdruck/config.yaml"
+    box.flag = box.root / "var/lib/auszugsdruck/setup-mode"
+    return box
+
+
+@pytest.mark.parametrize("flag", [None, "admin", "wizard"])
+def test_configured_box_offline_never_opens_hotspot(wifi_box, flag):
+    wifi_box.config.parent.mkdir(parents=True)
+    wifi_box.config.write_text("version: 1\n")
+    if flag:
+        wifi_box.flag.write_text(flag + "\n")
+    r = wifi_box()
+    assert r.returncode == 0, r.stderr
+    assert "hotspot-on" not in calls(wifi_box)
+    assert "connectivity" not in calls(wifi_box)  # did not even wait for the network
+
+
+def test_button_opens_hotspot_even_when_configured(wifi_box):
+    wifi_box.config.parent.mkdir(parents=True)
+    wifi_box.config.write_text("version: 1\n")
+    wifi_box.flag.write_text("button\n")
+    r = wifi_box()
+    assert r.returncode == 0, r.stderr
+    assert "helper wifi-scan" in calls(wifi_box) and "helper hotspot-on" in calls(wifi_box)

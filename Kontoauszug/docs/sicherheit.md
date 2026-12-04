@@ -94,7 +94,8 @@ einen Hinweis. Wer die Box nutzen will, sollte dort einen Pi 4 oder 5 nehmen.
 **Unverschlüsselt auf der Karte** liegen: die gedruckten Auszüge als PDF (`gedruckt/`, werden
 nach 90 Tagen gelöscht), die Liste der abgerufenen Auszüge (`state.db`), IBAN und Bank in
 `/etc/auszugsdruck/config.yaml` und das Heim-WLAN-Passwort (NetworkManager-Datei in
-`/etc/NetworkManager/system-connections/`, nur für root lesbar).
+`/etc/NetworkManager/system-connections/`, nur für root lesbar). `config.yaml` enthält vom WLAN
+nur die Bewertung (Art der Verschlüsselung, Stärke des Passworts), nie das Passwort.
 
 Die Konfiguration enthält keine PIN. Das Admin-Passwort steht dort nur als scrypt-Hash (eine
 Einwegumrechnung; das Passwort lässt sich daraus nicht zurückgewinnen).
@@ -133,7 +134,14 @@ Eingehend (alles andere wird verworfen):
 - Port 80 (Weboberfläche) und Port 22 (SSH, nur wenn eingeschaltet) nur aus privaten Netzen
   (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, Link-Local, IPv6 ULA),
 - mDNS (UDP 5353, für `auszugsbox.local`),
-- im Setup-WLAN: DHCP und DNS.
+- im Setup-WLAN: DHCP und DNS, **nur solange es läuft**. `hotspot-on` lädt diese Regeln
+  (`nftables-hotspot.nft`) in die Kette `hotspot`, `hotspot-off` leert sie. Nach der Einrichtung
+  ist die Kette leer.
+
+Achtung: `systemctl reload nftables` (auch `update.sh`) lädt die ganze Firewall neu und leert
+dabei die Kette `hotspot`. Läuft gerade die Einrichtung über das Setup-WLAN, bekommen Handys
+dann keine Adresse mehr, bis der Hotspot neu startet (nach einer WLAN-Prüfung oder einem
+Neustart).
 
 Weiterleiten ist verboten: Die Box verbindet das Setup-WLAN nicht mit dem Internet.
 
@@ -141,11 +149,35 @@ Ausgehend sperrt die Firewall nichts. Die Box selbst verbindet sich nur mit:
 
 - der Bank (FinTS über HTTPS). Die Box nimmt nur geprüfte `https://`-Adressen mit öffentlichem
   Namen und folgt keiner Weiterleitung, damit die PIN nicht woanders landet.
-- dem Drucker,
+- dem Drucker. Meldet der Drucker eine verschlüsselte Verbindung (`ipps://`), nimmt die Box
+  diese statt `ipp://`.
 - einem Zeitserver (NTP),
 - den Sicherheits-Updates von Debian (`unattended-upgrades`, nur Sicherheits-Updates, kein
   automatischer Neustart). Kernel und Firmware von Raspberry Pi werden **nicht** automatisch
   aktualisiert; dafür gibt es ein neues Abbild.
+
+### Sicherheitsanzeige
+
+Die Statusseite zeigt für alle ein Wort: **gut**, **mittel** oder **schwach**. Der Bereich für
+Vertrauenspersonen zeigt die Einzelheiten und bei Bedarf „Was tun?“. Das schlechteste Ergebnis
+bestimmt das Wort (`assistant/security.py`). Geprüft wird:
+
+| Punkt | Woher | Bewertung |
+|---|---|---|
+| Verbindung jetzt (Kabel oder WLAN) | `nmcli device` | nur Anzeige |
+| WLAN-Verschlüsselung | Liste der WLAN-Suche beim Eintragen | WPA3 oder WPA2 gut, veraltet (WPA/WEP) oder offen schwach. Von Hand eingetippte WLANs gelten als WPA2. |
+| WLAN-Passwort | beim Eintippen bewertet; gespeichert wird nur die Bewertung | gut ab 20 Zeichen, oder ab 12 Zeichen mit 3 von 4 Zeichenarten; mittel ab 8 Zeichen; sonst schwach |
+| Kein WLAN-Rückfall („Ich habe kein WLAN“) | `config.yaml` | mittel |
+| Firewall | `systemctl is-active nftables` | an gut, sonst schwach |
+| SSH | `config.yaml` | aus gut, an mittel |
+| Offenes Setup-WLAN | Marker `/run/auszugsdruck/hotspot-active` | aus gut, an mittel |
+| Drucker | Drucker-Adresse | `ipps://` oder USB gut, sonst mittel |
+| Bank | fest | immer verschlüsselt (TLS) |
+| Weboberfläche | fest | Hinweis: im Heimnetz unverschlüsselt (HTTP); zählt nicht für das Wort |
+| Geräte im Netz | ARP-Tabelle (`ip -4 neigh`) | nur Anzeige: Geräte, die die Box zuletzt gesehen hat |
+
+Die Box sucht nicht aktiv im Netz (kein Scan). Sie liest nur, was sie ohnehin weiß. Ein
+Netzwerkdrucker ohne `ipps` ergibt deshalb schon „mittel“.
 
 ### Weboberfläche
 
@@ -200,7 +232,8 @@ Ein Test (`tests/test_logsafe.py`) prüft das.
 - **Offenes Setup-WLAN:** „Auszugsbox-Setup“ hat kein Passwort. Wer in der Nähe ist, kann sich
   während der Einrichtung verbinden und das Heim-WLAN-Passwort mitlesen. Die erste Einrichtung
   ist ungeschützt. Bankdaten gehen nie über dieses WLAN. Abhilfe: Schritt 1 kurz halten oder
-  LAN-Kabel benutzen.
+  LAN-Kabel benutzen. Eine eingerichtete Box öffnet das Setup-WLAN nur nach der Reset-Taste, nie
+  von selbst, wenn das Netz fehlt.
 - **Kein HTTPS im Heimnetz:** Die Verbindung zwischen Handy und Box ist unverschlüsselt. Jedes
   Gerät im Heimnetz, auch smarte Steckdosen, Kameras oder Lautsprecher, könnte PIN und
   Admin-Passwort bei der Eingabe mitlesen. Betreiben Sie die Box nur in einem vertrauenswürdigen

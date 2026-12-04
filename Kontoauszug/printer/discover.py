@@ -48,16 +48,22 @@ def find_printers():
 
 
 def parse_ippfind(out):
-    found, seen = [], set()
+    """One entry per printer: a printer announcing _ipp and _ipps shows up twice under
+    the same service name, keep the ipps:// URI (encrypted printing)."""
+    found = {}
     for line in out.splitlines():
         name, _, uri = line.partition("\t")
-        if not (valid_name(name) and valid_uri(uri)) or uri in seen:
+        if not (valid_name(name) and valid_uri(uri)):
             continue
         host = urlparse(uri).hostname
-        seen.add(uri)
-        found.append({"name": name, "uri": uri, "host": host, "ip": host and _ip(host),
-                      "source": "ipp"})
-    return found
+        key = (name, host)
+        if key in found and not (uri.startswith("ipps://")
+                                 and found[key]["uri"].startswith("ipp://")):
+            continue
+        found[key] = {"name": name, "uri": uri, "host": host, "ip": None, "source": "ipp"}
+    for p in found.values():
+        p["ip"] = p["host"] and _ip(p["host"])
+    return list(found.values())
 
 
 def hplip_usb():

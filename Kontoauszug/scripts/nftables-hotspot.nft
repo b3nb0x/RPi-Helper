@@ -1,0 +1,20 @@
+#!/usr/sbin/nft -f
+# Setup hotspot rules. hotspot_on (hotspot.sh) loads this file into the regular chain
+# "hotspot" of /etc/nftables.conf, which the input chain jumps to after the web UI/SSH
+# accepts; hotspot_off flushes the chain. One transaction: flush + refill.
+# SPDX-License-Identifier: Apache-2.0
+
+define HOTSPOT_IF = "wl*" # any Wi-Fi device: wlan0 (Pi), wlp2s0 (PC)
+define HOTSPOT_NET = 10.42.0.0/24
+
+flush chain inet filter hotspot
+table inet filter {
+	chain hotspot {
+		# NM's dnsmasq hands out addresses and answers DNS (captive portal)
+		iifname $HOTSPOT_IF udp dport 67 accept
+		iifname $HOTSPOT_IF ip saddr $HOTSPOT_NET meta l4proto { tcp, udp } th dport 53 accept
+		# hotspot clients: answer instead of dropping, so captive portal checks fail fast
+		iifname $HOTSPOT_IF meta l4proto tcp reject with tcp reset
+		iifname $HOTSPOT_IF meta l4proto udp reject
+	}
+}

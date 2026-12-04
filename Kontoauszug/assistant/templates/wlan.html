@@ -2,7 +2,7 @@
 {% from "macros.html" import field, csrf_field with context %}
 {% block title %}WLAN{% endblock %}
 {% block main %}
-<h1>Mit Ihrem WLAN verbinden</h1>
+<h1>{% if hot %}Mit Ihrem WLAN verbinden{% else %}WLAN für den Notfall{% endif %}</h1>
 <p>Wählen Sie Ihr WLAN aus. Geben Sie dann das WLAN-Passwort ein.</p>
 <p><a class="button secondary" href="{{ url_for('main.step', name='wlan', neu=1) }}">Nochmal suchen</a></p>
 <form method="post" action="{{ url_for('main.step', name='wlan') }}">{{ csrf_field() }}
@@ -24,7 +24,9 @@
   {{ field("ssid_manual", "Name des WLANs (nur bei „Anderes WLAN“)", attrs='autocomplete="off" autocapitalize="none" maxlength="32"') }}
 </fieldset>
 {{ field("psk", "WLAN-Passwort", errors, help="Steht oft auf der Rückseite Ihres Routers.", type="password", attrs='autocomplete="off" autocapitalize="none" maxlength="63"') }}
-<p class="notice">Nach dem Tippen auf „Verbinden“ prüft die Box Ihr WLAN. Ihr Handy verliert dabei kurz die Verbindung zur Box. Verbindet es sich nicht von selbst wieder, wählen Sie in den WLAN-Einstellungen Ihres Handys wieder „Auszugsbox-Setup“.</p>
+{% if hot %}<p class="notice">Nach dem Tippen auf „Verbinden“ prüft die Box Ihr WLAN. Ihr Handy verliert dabei kurz die Verbindung zur Box. Verbindet es sich nicht von selbst wieder, wählen Sie in den WLAN-Einstellungen Ihres Handys wieder „Auszugsbox-Setup“.</p>
+{% else %}<p class="notice">Das WLAN ist ein Ersatz für den Fall, dass das Kabel einmal fehlt. Das Kabel bleibt trotzdem gesteckt. Nach dem Tippen auf „Verbinden“ prüft die Box Ihr WLAN.</p>{% endif %}
 <button type="submit" class="button">Verbinden</button>
 </form>
+{% if can_skip %}<p><a class="more" href="{{ url_for('main.step', name='wlan', kein=1) }}">Ich habe kein WLAN</a></p>{% endif %}
 {% endblock %}

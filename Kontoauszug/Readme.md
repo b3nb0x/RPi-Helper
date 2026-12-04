@@ -28,6 +28,7 @@ aussieht). Sie kann kein Geld überweisen.
   FinTS (früher HBCI) ist eine Sprache, mit der Programme mit der Bank sprechen.
   Fragen Sie Ihre Bank, wenn Sie unsicher sind.
 - ein **Handy** mit WLAN zum Einrichten
+- *optional:* ein **LAN-Kabel** (Netzwerkkabel) zum Router
 - einen Computer, um die Speicherkarte einmal zu beschreiben
 - *optional:* einen Taster an GPIO 17 (ein Knopf an einem Anschluss-Stift des Raspberry Pi,
   siehe [Reset-Taste](docs/einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht))
@@ -64,18 +65,31 @@ sondern `scripts/install.sh`. Die Installation braucht eine eigene FinTS-Produkt
 Die Einrichtung machen Sie mit dem Handy. Eine ausführliche Anleitung mit Hilfe bei Problemen
 steht in [docs/einrichtung.md](docs/einrichtung.md).
 
-**Tipp:** Steckt beim ersten Einschalten ein Netzwerkkabel (LAN-Kabel) zum Router in der Box,
-fällt Schritt 1 weg. Öffnen Sie dann gleich `http://auszugsbox.local`. Das Kabel muss dann
-**immer** stecken bleiben: Die Box richtet in diesem Fall kein WLAN ein.
+Es gibt zwei Wege. Beide sind einfach:
+
+- **Ohne Kabel:** Die Box öffnet ein eigenes WLAN „Auszugsbox-Setup“. Darüber tragen Sie Ihr
+  Heim-WLAN ein.
+- **Mit LAN-Kabel:** Steckt beim ersten Einschalten ein Netzwerkkabel zum Router, öffnet die
+  Box kein eigenes WLAN. Öffnen Sie im Heim-WLAN gleich **http://auszugsbox.local**. Das offene
+  Setup-WLAN entfällt.
+
+Ein Kabel können Sie auch später jederzeit einstecken. Steckt es, nimmt die Box das Kabel; fehlt
+es, nimmt sie das WLAN.
 
 ### Schritt 1: WLAN
 
 <img src="docs/img/schritt-1.png" alt="Schritt 1: WLAN" width="300">
 
-Die Box öffnet ein eigenes WLAN mit dem Namen **„Auszugsbox-Setup“**. Verbinden Sie Ihr Handy
-damit. Die Einrichtungsseite öffnet sich von selbst. Wählen Sie Ihr Heim-WLAN und geben Sie
-das WLAN-Passwort ein. Die Box prüft die Verbindung. Dann verbinden Sie Ihr Handy wieder mit
-Ihrem Heim-WLAN und öffnen **http://auszugsbox.local**.
+Die Box braucht in beiden Wegen Ihr Heim-WLAN. Wählen Sie es aus und geben Sie das
+WLAN-Passwort ein. Die Box prüft die Verbindung.
+
+- **Ohne Kabel:** Verbinden Sie Ihr Handy zuerst mit dem WLAN **„Auszugsbox-Setup“**. Die
+  Einrichtungsseite öffnet sich von selbst. Nach der Prüfung verbinden Sie Ihr Handy wieder mit
+  Ihrem Heim-WLAN und öffnen **http://auszugsbox.local**.
+- **Mit LAN-Kabel:** Das WLAN ist der Ersatz, falls das Kabel einmal fehlt. Ihr Handy bleibt
+  verbunden. Haben Sie gar kein WLAN, tippen Sie auf „Ich habe kein WLAN“. Dann muss das Kabel
+  immer stecken bleiben (mehr in [docs/einrichtung.md](docs/einrichtung.md)).
+
 Ihr WLAN braucht ein Passwort (WPA2). Offene WLANs und Router, die nur WPA3 können, gehen nicht.
 
 ### Schritt 2: Bank
@@ -134,13 +148,16 @@ Dort steht eine dieser Meldungen:
 | Alles gut | Alles funktioniert. | Nichts. |
 | Einrichtung nötig | Die Box ist noch nicht fertig eingerichtet. | Einrichtung durchführen. |
 | Zugangsdaten prüfen – bitte Vertrauensperson fragen | Die Bank hat Anmeldename oder PIN abgelehnt. Die Box versucht es nicht noch einmal, damit Ihr Zugang nicht gesperrt wird. | Vertrauensperson: „Zugangsdaten neu eingeben“. |
-| WLAN fehlt | Die Box hat keine Verbindung zum Netz. | Router prüfen, Box neu starten. |
+| WLAN fehlt | Die Box hat keine Verbindung zum Netz. | Router und Kabel prüfen, Box neu starten. Hat sich das WLAN geändert: Vertrauensperson fragen. |
 | Bank nicht erreichbar | Die Bank hat nicht geantwortet. | Meist von selbst gut. Hält es mehrere Tage an: Vertrauensperson fragen. |
 | Produkt-ID fehlt | Der Box fehlt eine Einstellung für Onlinebanking (siehe [Einschränkungen](#einschränkungen)). | Vertrauensperson fragen. |
 | Ihre Bank bietet keine elektronischen Kontoauszüge an | Ihre Bank gibt Auszüge nicht über FinTS heraus. | Die Box kann hier leider nicht helfen. |
 | Neue TAN nötig – bitte Vertrauensperson fragen | Die Bank möchte wieder eine TAN (etwa alle 90 bis 180 Tage). | Vertrauensperson: „Neue TAN-Freischaltung“. |
 | Ihre Bank verlangt für jeden Kontoauszug eine TAN … | Automatischer Abruf geht bei Ihrer Bank so nicht. | Die Box kann hier leider nicht helfen. |
 | Kein Drucker gefunden | Der Drucker ist aus, hat keinen Strom oder ist nicht im Netz. Der Auszug wartet. | Drucker einschalten. Die Box versucht es alle 15 Minuten wieder. |
+
+Darunter steht **„Sicherheit: gut“**, **„mittel“** oder **„schwach“**. Was dahinter steckt und
+was zu tun ist, sieht die Vertrauensperson im Bereich „Für Vertrauenspersonen“.
 
 Mehr für Vertrauenspersonen: [docs/betrieb.md](docs/betrieb.md).
 
@@ -155,11 +172,16 @@ Ausführlich in [docs/sicherheit.md](docs/sicherheit.md).
   Wer nur die Speicherkarte hat, kann PIN und Anmeldenamen nicht lesen. Gedruckte Auszüge
   (90 Tage lang), IBAN, Bankname und das WLAN-Passwort liegen aber unverschlüsselt auf der Karte.
   Wer die **ganze Box** mitnimmt, hat auch die Zugangsdaten. Grenzen: [sicherheit.md](docs/sicherheit.md).
+- **Sicherheitsanzeige:** Die Statusseite zeigt ein Wort (gut, mittel, schwach). Der Bereich für
+  Vertrauenspersonen zeigt die Einzelheiten, zum Beispiel WLAN-Verschlüsselung, Stärke des
+  WLAN-Passworts, Firewall und SSH. Die Box sucht dafür nicht aktiv im Netz.
 - **Keine Cloud, keine Fernwartung:** Die Box spricht nur mit Ihrer Bank, Ihrem Drucker, einem
   Zeitserver und den Sicherheits-Updates von Debian.
 - **SSH aus:** SSH (ein Fernzugang für Fachleute) ist ausgeschaltet.
 - **Nur aus dem Heimnetz erreichbar:** Die Box nimmt nur Verbindungen zur Einrichtungs- und
-  Statusseite an (und SSH, falls eingeschaltet), und nur aus privaten Netzen.
+  Statusseite an (und SSH, falls eingeschaltet), und nur aus privaten Netzen. Die Anschlüsse für
+  das Setup-WLAN sind nur offen, solange es läuft.
+- **Verschlüsselt drucken:** Kann der Drucker verschlüsselt drucken (ipps), nimmt die Box das.
 - **Unverschlüsselt im Heimnetz (HTTP):** Jedes Gerät im Heimnetz, auch smarte Steckdosen oder
   Kameras, könnte PIN und Passwort beim Eintippen mitlesen. Betreiben Sie die Box nur in einem
   Heimnetz, dem Sie vertrauen.
@@ -180,7 +202,8 @@ Ausführlich in [docs/sicherheit.md](docs/sicherheit.md).
   Abbild lesen.
 - **Offenes Setup-WLAN.** Das WLAN „Auszugsbox-Setup“ hat kein Passwort. Ihr Heim-WLAN-Passwort
   wird darin unverschlüsselt übertragen. Halten Sie Schritt 1 kurz oder nehmen Sie ein LAN-Kabel.
-  Bankdaten gehen nie über dieses WLAN.
+  Bankdaten gehen nie über dieses WLAN. Die Box öffnet es nur bei der ersten Einrichtung
+  ohne Kabel oder nach der Reset-Taste, nie von selbst, wenn später das Netz fehlt.
 - **Erste Einrichtung ohne Passwort.** Bis Schritt 6 fertig ist, kann jeder im Heimnetz die
   Einrichtung öffnen. Wer zuerst kommt, richtet ein. Machen Sie die Einrichtung in einem Zug.
 - **Drucker per Name gemerkt.** Die Box merkt sich den Drucker unter seinem Netzwerknamen

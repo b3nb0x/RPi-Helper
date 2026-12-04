@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import secrets as pysecrets
+import socket
 import threading
 import time
 from collections import deque
@@ -30,7 +31,7 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from assistant import blz, system
+from assistant import blz, security, system
 from common import config, paths, status
 from common import secrets as secrets_store
 from printer import discover
@@ -42,7 +43,7 @@ bp = Blueprint("main", __name__)
 STEPS = ["wlan", "bank", "zugang", "tan", "drucker", "passwort", "fertig"]
 TITLES = {"wlan": "WLAN", "bank": "Bank", "zugang": "Zugang", "tan": "TAN",
           "drucker": "Drucker", "passwort": "Passwort", "fertig": "Fertig"}
-MODE_STEPS = {"setup": STEPS, "creds": ["zugang", "tan"], "tan": ["tan"]}
+MODE_STEPS = {"setup": STEPS, "creds": ["zugang", "tan"], "tan": ["tan"], "wlan": ["wlan"]}
 QUEUE_NAME = "auszugsbox"
 HOSTS = {"auszugsbox.local", "auszugsbox"}
 FINTS_TTL = 15 * 60       # pickled dialog data contains secrets: drop it early
@@ -135,6 +136,50 @@ def throttled(w, key):
     return False
 
 
+SEC_TTL = 60
+_sec_cache = {"t": 0.0, "v": None}
+_sec_lock = threading.Lock()
+
+
+def public_security():
+    """Overall rating for the unauthenticated status page: cached, so visitors cannot make
+    the box spawn nmcli/ip/systemctl on every request."""
+    with _sec_lock:
+        if _sec_cache["v"] is None or time.monotonic() - _sec_cache["t"] > SEC_TTL:
+            _sec_cache["v"] = security.overall(
+                security.collect(base_cfg(), hotspot_marker().exists(), full=False))
+            _sec_cache["t"] = time.monotonic()
+        return _sec_cache["v"]
+
+
+def pending_network():
+    """Rating of the WLAN entered in the hotspot phase (config.yaml does not exist yet)."""
+    f = paths.STATE_DIR / "network.json"
+    try:
+        if time.time() - f.stat().st_mtime > FLAG_MAX_AGE:  # leftover of an abandoned setup
+            return None
+        net = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
+    return net if isinstance(net, dict) else None
+
+
+def network_known():
+    return bool(pending_network() or (base_cfg().get("network") or {}).get("wifi")
+                or not security.has_wifi_device())  # cable-only PC/VM: no WLAN step
+
+
+def own_ip():
+    """Address of the box as seen from the visitor (no packet is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((request.remote_addr or "", 9))
+            ip = s.getsockname()[0]
+    except (OSError, ValueError):
+        return ""
+    return "" if ip.startswith("127.") else ip
+
+
 def schedule_time():
     try:
         m = re.search(r"\b(\d{1,2}):(\d{2})", base_cfg()["sync"]["schedule"])
@@ -190,7 +235,10 @@ def wizard(create=True):
                     raise TooBusy
                 del store[min(idle, key=lambda k: store[k]["seen"])]
             session["wid"] = pysecrets.token_urlsafe(24)
-            w = store[session["wid"]] = {"mode": "setup", "reached": 1}
+            if hotspot_phase():  # a new wizard before WLAN is chosen: an old rating is stale
+                (paths.STATE_DIR / "network.json").unlink(missing_ok=True)
+            # the WLAN step comes first, unless it is already done (hotspot phase, old config)
+            w = store[session["wid"]] = {"mode": "setup", "reached": int(network_known())}
         if w is not None:
             w["seen"] = now
             if w.get("fints_at") and now - w["fints_at"] > FINTS_TTL:
@@ -382,7 +430,7 @@ def index():
         if not (w and w.get("trusted")) and needs_admin() and not is_admin():
             return redirect(url_for(".admin"))
         w = w or trusted_wizard()
-        return redirect(url_for(".step", name=STEPS[max(1, w["reached"])]))
+        return redirect(url_for(".step", name=STEPS[w["reached"]]))
     state = status.overall()
     sync_st, printer_st = read_status("sync"), read_status("printer")
     message = status.MESSAGES[state]
@@ -395,8 +443,9 @@ def index():
         queued = len(list(paths.QUEUE.glob("*.pdf")))
     except OSError:
         queued = 0
+    sec = public_security()
     return render_template(
-        "status.html", state=state, message=message, queued=queued,
+        "status.html", state=state, sec=sec, message=message, queued=queued,
         weak_key=secrets_store.using_fallback_key(),
         last_sync=fmt_time(sync_st.get("detail", {}).get("last_sync")),
         last_print=fmt_time(printer_st.get("detail", {}).get("last_print")),
@@ -425,7 +474,7 @@ def guard(name):
         w = trusted_wizard()
     if w["mode"] != "setup":
         return None, redirect("/")
-    if hotspot_phase() != (name == "wlan"):
+    if hotspot_phase() and name != "wlan":
         return None, redirect("/")
     if STEPS.index(name) > w["reached"]:
         return None, redirect(url_for(".step", name=STEPS[w["reached"]]))
@@ -441,23 +490,20 @@ def step(name):
 
 
 def step_wlan(w, p):
+    hot = hotspot_phase()
+    if request.args.get("kein") and w["mode"] == "setup" and not hot:
+        return no_wlan(w, p)
     if request.args.get("anders"):
         w.pop("job", None)
         w["wifi_ok"] = False
     job = w.get("job") if w.get("job_kind") == "wifi" else None
     if request.method == "POST":
+        if request.form.get("rechner") and w["mode"] == "setup" and not hot:
+            return no_wlan(w, p)
         if request.form.get("umschalten") and w.get("wifi_ok"):
-            ssid, psk = w["wifi"]["ssid"], w["wifi"]["psk"]
-
-            def switch():
-                time.sleep(SWITCH_DELAY)
-                system.run("wifi-connect", ssid, psk=psk)
-
-            threading.Thread(target=switch, daemon=True).start()
-            end_wizard()
-            return msg("Die Box schaltet jetzt um", [
-                f"Bitte verbinden Sie Ihr Handy wieder mit Ihrem WLAN „{ssid}“.",
-                "Öffnen Sie dann: http://auszugsbox.local"], big=True, step=p, back=False)
+            if w.get("wifi"):
+                return wifi_save(w, p, hot)
+            return redirect(url_for(".step", name=STEPS[w["reached"]]))  # repeated click
         ssid = (request.form.get("ssid_manual") if request.form.get("ssid") == "__andere"
                 else request.form.get("ssid")) or ""
         ssid, psk = ssid.strip(), request.form.get("psk", "")
@@ -470,29 +516,89 @@ def step_wlan(w, p):
         if not errors and throttled(w, "wifi-test"):
             errors["psk"] = "Bitte warten Sie einen Moment und versuchen Sie es dann noch einmal."
         if errors:
-            return wlan_form(w, p, errors)
+            return wlan_form(w, p, errors, hot)
+        # rated now: the password itself is never stored, only this rating
+        known = next((n["security"] for n in w.get("networks", []) if n["ssid"] == ssid), None)
+        w["net_pending"] = {"wifi": "ok", "wifi_type": security.wifi_type(known),
+                            "wifi_psk": security.psk_strength(psk)}
         w["wifi"], w["job_kind"], w["wifi_ok"] = {"ssid": ssid, "psk": psk}, "wifi", False
         start_job(w, system.run, "wifi-test", ssid, psk)
         return redirect(url_for(".step", name="wlan"))
     if job and not job["done"]:
         return msg("Einen Moment bitte", [
             "Die Box prüft jetzt die Verbindung zu Ihrem WLAN.",
-            "Ihr Handy verliert dabei kurz die Verbindung zur Box. Das ist normal.",
+            *(["Ihr Handy verliert dabei kurz die Verbindung zur Box. Das ist normal."]
+              if hot else []),
             REFRESH_TEXT],
             links=[(url_for(".step", name="wlan"), "Neu laden")], refresh=15, step=p)
     if job and job["ok"] and w.get("wifi"):
         w["wifi_ok"] = True
         ip = next(iter(str(job["value"] or "").split()), "")
-        return render_template("wlan_ok.html", p=p, ssid=w["wifi"]["ssid"], ip=ip)
+        return render_template("wlan_ok.html", p=p, ssid=w["wifi"]["ssid"], ip=ip, hot=hot)
     errors = {}
     if job:
         w.pop("job", None)
         errors["psk"] = ("Das hat nicht geklappt. Ist das Passwort richtig? "
                          "Bitte versuchen Sie es noch einmal.")
-    return wlan_form(w, p, errors)
+    return wlan_form(w, p, errors, hot)
 
 
-def wlan_form(w, p, errors):
+def wifi_save(w, p, hot):
+    ssid, psk, net = w["wifi"]["ssid"], w["wifi"]["psk"], w["net_pending"]
+    if hot:
+        def switch():
+            time.sleep(SWITCH_DELAY)
+            try:  # the rating is only valid once the switch worked (LAN phase skips WLAN step)
+                system.run("wifi-connect", ssid, psk=psk)
+                paths.STATE_DIR.mkdir(parents=True, exist_ok=True)
+                (paths.STATE_DIR / "network.json").write_text(json.dumps(net))
+            except (system.HelperError, OSError) as e:  # helper restores the hotspot itself
+                log.warning("WLAN switch failed: %s", type(e).__name__)
+
+        threading.Thread(target=switch, daemon=True).start()
+        end_wizard()
+        return msg("Die Box schaltet jetzt um", [
+            f"Bitte verbinden Sie Ihr Handy wieder mit Ihrem WLAN „{ssid}“.",
+            "Öffnen Sie dann: http://auszugsbox.local"], big=True, step=p, back=False)
+    try:  # on the LAN the phone keeps its connection: just save and wait for the result
+        system.run("wifi-connect", ssid, psk=psk)
+        if w["mode"] == "wlan":
+            cfg = base_cfg()
+            cfg["network"] = net
+            config.save(cfg)
+    except (system.HelperError, OSError, ValueError):
+        w["wifi_ok"] = False
+        return wlan_form(w, p, {"psk": "Die Box konnte das WLAN nicht speichern. "
+                                       "Bitte versuchen Sie es noch einmal."}, hot)
+    w.pop("wifi")  # the password is not needed any more
+    if w["mode"] == "wlan":
+        end_wizard()
+        return msg("WLAN gespeichert", f"Die Box nutzt „{ssid}“ ab jetzt, wenn das Kabel fehlt.",
+                   links=[(url_for(".admin"), "Zurück")], big=True)
+    w["network"] = net
+    advance(w, "wlan")
+    return redirect(url_for(".step", name="bank"))
+
+
+def no_wlan(w, p):
+    """Escape for people without WLAN (LAN setup only)."""
+    if request.method == "POST" and request.form.get("rechner") in ("ja", "nein"):
+        yes = request.form["rechner"] == "ja"
+        w["network"] = {"wifi": "none", "computer": yes}
+        advance(w, "wlan")
+        if not yes:
+            return redirect(url_for(".step", name="bank"))
+        ip = own_ip()
+        return msg("Merken Sie sich die Adresse", [
+            "Richten Sie die Box nur an diesem Computer ein und rufen Sie auch später die "
+            "Statusseite nur dort auf.",
+            "Die Adresse ist: http://auszugsbox.local" + (f" (oder http://{ip})" if ip else ""),
+            "Das Kabel muss immer stecken bleiben."],
+            links=[(url_for(".step", name="bank"), "Weiter")], big=True, step=p)
+    return render_template("wlan_kein.html", p=p)
+
+
+def wlan_form(w, p, errors, hot):
     scan_error = False
     if "networks" not in w or (request.args.get("neu") and not throttled(w, "scan")):
         try:
@@ -502,7 +608,8 @@ def wlan_form(w, p, errors):
     nets = [dict(n, word=signal_word(n["signal"])) for n in w["networks"]]
     chosen = (w.get("wifi") or {}).get("ssid")
     return render_template("wlan.html", p=p, nets=nets, errors=errors, chosen=chosen,
-                           scan_error=scan_error)
+                           scan_error=scan_error, hot=hot,
+                           can_skip=w["mode"] == "setup" and not hot)
 
 
 def step_bank(w, p):
@@ -756,6 +863,7 @@ def finish(skip_sync):
     if rc == 0:
         system.run("apply")
         flag_path().unlink(missing_ok=True)
+        (paths.STATE_DIR / "network.json").unlink(missing_ok=True)
     return rc
 
 
@@ -765,6 +873,9 @@ def step_fertig(w, p):
         cfg = wizard_cfg(w)
         cfg["printer"] = {k: w["printer"][k] for k in ("queue", "uri", "driver")}
         cfg["admin"]["password_hash"] = w["admin_hash"]
+        net = w.get("network") or pending_network()
+        if net:
+            cfg["network"] = net
         # stay in setup mode until `apply` succeeded, even though config.yaml now exists
         paths.STATE_DIR.mkdir(parents=True, exist_ok=True)
         if setup_flag() is None:  # keep a "button" flag as it is
@@ -841,7 +952,10 @@ def admin():
     if is_admin():
         if setup_mode():
             return redirect("/")
-        return render_template("admin.html", ssh=base_cfg()["admin"].get("ssh_enabled"))
+        cfg = base_cfg()
+        items = security.collect(cfg, hotspot_marker().exists())
+        return render_template("admin.html", ssh=cfg["admin"].get("ssh_enabled"), items=items,
+                               sec=security.overall(items))
     if setup_mode() and not needs_admin():
         return redirect("/")
     error, ip, now = None, request.remote_addr or "", time.time()
@@ -879,20 +993,21 @@ def admin_action(action):
             current_app.admins.pop(session.get("admin"), None)
         session.clear()
         return redirect("/")
-    if action in ("tan", "zugang"):
+    if action in ("tan", "zugang", "wlan"):
+        old = None
         try:
-            old = secrets_store.load()
+            old = secrets_store.load() if action != "wlan" else None  # WLAN needs no secrets
         except (OSError, ValueError, secrets_store.SecretsError):
-            old = None
+            pass
         if action == "tan" and not old:
             return msg("Das geht nicht", "Es sind keine Zugangsdaten gespeichert. Bitte geben "
                        "Sie sie neu ein.", links=[(url_for(".admin"), "Zurück")])
         end_wizard()
         w = wizard()
-        w["mode"] = "tan" if action == "tan" else "creds"
+        w["mode"] = {"tan": "tan", "zugang": "creds", "wlan": "wlan"}[action]
         if action == "tan":
             w["secrets"] = old
-        else:
+        elif action == "zugang":
             w["old_secrets"] = old
         return redirect(url_for(".step", name=MODE_STEPS[w["mode"]][0]))
     try:
