@@ -1,0 +1,21 @@
+{
+ "smartctl": {
+  "exit_status": 0
+ },
+ "device": {
+  "type": "nvme"
+ },
+ "smart_status": {
+  "passed": true
+ },
+ "nvme_smart_health_information_log": {
+  "critical_warning": 0,
+  "media_errors": 2
+ },
+ "temperature": {
+  "current": 38
+ },
+ "power_on_time": {
+  "hours": 900
+ }
+}

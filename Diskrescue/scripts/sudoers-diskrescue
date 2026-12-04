@@ -1,0 +1,2 @@
+# Installed to /etc/sudoers.d/diskrescue (0440). Arguments are validated by the helper.
+diskrescue ALL=(root) NOPASSWD: /usr/local/lib/diskrescue/helper

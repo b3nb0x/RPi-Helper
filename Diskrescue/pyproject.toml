@@ -1,0 +1,21 @@
+[project]
+name = "diskrescue"
+version = "0.1.0"
+description = "Raspberry Pi image with a web page to rescue data from a damaged disk"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+# on the Pi both come from Debian (python3-flask, python3-waitress)
+dependencies = ["flask", "waitress"]
+
+[tool.setuptools]
+packages = ["rescue"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

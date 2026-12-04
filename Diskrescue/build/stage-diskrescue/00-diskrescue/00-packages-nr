@@ -1,0 +1,14 @@
+gddrescue
+testdisk
+smartmontools
+ntfs-3g
+exfatprogs
+rsync
+python3-flask
+python3-waitress
+avahi-daemon
+nftables
+sudo
+network-manager
+unattended-upgrades
+rpi-eeprom

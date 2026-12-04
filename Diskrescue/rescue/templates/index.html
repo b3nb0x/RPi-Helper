@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% set light = {"ok": "Gesund", "warn": "Hat Fehler", "bad": "Stark beschädigt", "unknown": "Keine Angabe"} %}
+{% block content %}
+{% if power %}<p class="flash warn" role="alert">{{ power }}</p>{% endif %}
+
+{% if state.phase != "idle" %}
+<section class="box job" id="job" data-active="{{ '1' if active else '0' }}">
+  <h2>Rettung</h2>
+  <p class="phase" id="phase">{{ phase_text }}</p>
+  {% if state.message %}<p class="msg" id="message">{{ state.message }}</p>{% endif %}
+  {% set p = state.progress %}
+  {% if p %}
+  <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ p.percent }}">
+    <span id="bar" style="width: {{ p.percent }}%"></span>
+  </div>
+  <dl class="nums">
+    <dt>Gerettet</dt><dd id="rescued">{{ p.rescued|gb }} von {{ p.size|gb }} ({{ p.percent }} %)</dd>
+    <dt>Nicht lesbar</dt><dd id="bad">{{ p.bad|gb }}</dd>
+  </dl>
+  {% endif %}
+  {% if state.phase == "done" %}
+  <p class="ok">Ihre Daten liegen auf der Zielplatte im Ordner <b>Diskrescue</b>:
+    <b>Dateien</b> (mit Ordnern und Namen) {% if state.files %}– {{ state.files }} Dateien{% endif %}
+    oder <b>Gefunden</b> (einzelne Dateien ohne Namen).</p>
+  {% endif %}
+  <div class="row">
+    {% if active %}
+    <form method="post" action="{{ url_for('stop') }}"><button class="secondary">Anhalten</button></form>
+    {% elif state.phase in ("stopped", "interrupted", "failed") and not errors %}
+    <form method="post" action="{{ url_for('start') }}"><input type="hidden" name="mode" value="auto">
+      <button>Weitermachen</button></form>
+    {% elif state.phase == "done" and not errors %}
+    <form method="post" action="{{ url_for('start') }}"><input type="hidden" name="mode" value="carve">
+      <button class="secondary">Zusätzlich gelöschte Dateien suchen</button></form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+<form method="post" action="{{ url_for('choose') }}" class="box">
+  <h2>1. Platten auswählen</h2>
+  <p class="hint">Wählen Sie, welche Platte <b>defekt</b> ist (von ihr wird nur gelesen)
+    und auf welche Platte die Daten <b>gerettet</b> werden sollen (Ziel).</p>
+  {% for d in disks %}
+  <article class="disk{% if d.boot %} boot{% endif %}{% if src and d.id == src.id %} is-src{% endif %}{% if dst and d.id == dst.id %} is-dst{% endif %}">
+    <header>
+      <h3>{{ "Speicherkarte der Box" if d.boot else d.model }}</h3>
+      <span class="size">{{ d.size|gb }}</span>
+    </header>
+    {% if d.boot %}
+    <p class="hint">Hier läuft Diskrescue. Kann nicht gewählt werden.</p>
+    {% else %}
+    <p class="light {{ d.smart.status }}"><span aria-hidden="true">●</span> Zustand: {{ light[d.smart.status] }}
+      {% if d.smart.problems %}({{ d.smart.problems }} defekte Bereiche){% endif %}
+      {% if d.smart.temp %} · {{ d.smart.temp }} °C{% endif %}
+      {% if d.smart.hours %} · {{ d.smart.hours }} Betriebsstunden{% endif %}</p>
+    <ul class="parts">
+      {% for p in d.parts %}<li>{{ p.label or p.name }}: {{ p.fstype or "nicht lesbar" }}, {{ p.size|gb }}</li>
+      {% else %}<li>Keine Partitionen erkannt</li>{% endfor %}
+    </ul>
+    <p class="meta">{{ d.tran|upper or "intern" }}{% if d.serial %} · Seriennummer {{ d.serial }}{% endif %} · /dev/{{ d.name }}</p>
+    <div class="choose" role="group" aria-label="Rolle von {{ d.model }}">
+      <label><input type="radio" name="src" value="{{ d.id }}" {% if d.id and choice.src == d.id %}checked{% endif %} {% if active or not d.id %}disabled{% endif %}> defekt</label>
+      <label><input type="radio" name="dst" value="{{ d.id }}" {% if d.id and choice.dst == d.id %}checked{% endif %} {% if active or not d.id %}disabled{% endif %}> Ziel</label>
+    </div>
+    {% endif %}
+  </article>
+  {% else %}
+  <p class="flash warn">Keine Platte gefunden. Bitte die Platten anschließen und die Seite neu laden.</p>
+  {% endfor %}
+  <label class="setting">Wie oft schwierige Stellen erneut lesen?
+    <select name="retries" {% if active %}disabled{% endif %}>
+      {% for v, t in [("0", "Gar nicht (am schnellsten)"), ("1", "Einmal (empfohlen)"), ("3", "Dreimal (dauert lange)")] %}
+      <option value="{{ v }}" {% if choice.get("retries", "1") == v %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="row">
+    <button {% if active %}disabled{% endif %}>Auswahl speichern</button>
+    <a class="button secondary" href="{{ url_for('index') }}">Neu laden</a>
+  </div>
+</form>
+
+<section class="box">
+  <h2>2. Rettung starten</h2>
+  {% if errors %}
+  <ul class="errors">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  {% else %}
+  <p>Von <b>{{ src.model }}</b> ({{ src.size|gb }}) wird nur gelesen.<br>
+     Gerettet wird auf <b>{{ dst.model }}</b> ({{ dst.size|gb }}), Ordner <b>Diskrescue</b>.</p>
+  {% if not active and state.phase in ("idle",) %}
+  <form method="post" action="{{ url_for('start') }}"><input type="hidden" name="mode" value="auto">
+    <button class="big">Rettung starten</button></form>
+  {% endif %}
+  {% endif %}
+
+  {% if dst and not dst.boot and not dst.target and not active %}
+  <form method="post" action="{{ url_for('format_target') }}" class="danger">
+    <h3>Zielplatte vorbereiten</h3>
+    <p><b>Achtung:</b> Alles auf <b>{{ dst.model }}</b> ({{ dst.size|gb }}) wird gelöscht.
+      Danach kann die Platte an Windows- und Mac-Computern gelesen werden (exFAT).</p>
+    <input type="hidden" name="size" value="{{ dst.size }}">
+    <label>Tippen Sie zur Sicherheit <b>FORMATIEREN</b> ein:
+      <input name="confirm" autocomplete="off" required></label>
+    <button class="danger">Zielplatte löschen und vorbereiten</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="box row">
+  <form method="post" action="{{ url_for('eject') }}"><button class="secondary" {% if active %}disabled{% endif %}>Platten sicher entfernen</button></form>
+  <form method="post" action="{{ url_for('poweroff') }}"><button class="secondary" {% if active %}disabled{% endif %}>Box ausschalten</button></form>
+</section>
+{% endblock %}

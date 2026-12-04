@@ -1,0 +1,6 @@
+# Every USB/SATA/NVMe disk and partition starts read-only, the moment it is plugged in.
+# Only `helper format|start` makes the chosen target writable; the defective disk never is.
+# "add" only: a "change" event while the target is mounted would turn it read-only mid-copy.
+# The box runs from the SD card (mmcblk*), which this rule does not touch.
+# SPDX-License-Identifier: Apache-2.0
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd*|nvme*", RUN+="/usr/sbin/blockdev --setro /dev/%k"

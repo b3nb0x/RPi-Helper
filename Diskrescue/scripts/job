@@ -1,0 +1,133 @@
+#!/bin/bash
+# The rescue itself, as root in the transient unit diskrescue-job (started by `helper start`).
+#   job auto|carve <src by-id> <result folder> <retries 0|1|3>
+# auto:  1. ddrescue disk → abbild.img (+ abbild.map: resumable, shows progress)
+#        2. open the image read-only: partitions, else a lost NTFS volume (ntfsscan.py)
+#        3. copy the files → Dateien/; nothing found → photorec → Gefunden/
+# carve: photorec on an existing abbild.img only.
+# The defective disk is only ever read by ddrescue; everything after works on the image.
+# State for the web page: /run/diskrescue/state.json.
+# SPDX-License-Identifier: Apache-2.0
+set -Eeuo pipefail # -E: the ERR trap also fires inside functions
+export LC_ALL=C
+
+MODE=$1 SRC=$2 OUT=$3 RETRIES=$4
+ROOT="" APP=/opt/diskrescue/app
+if [[ $EUID -ne 0 ]]; then # test hooks
+	ROOT=${DISKRESCUE_ROOT:-}
+	APP=${DISKRESCUE_APP:-$APP}
+fi
+RUN=$ROOT/run/diskrescue
+MNTS=$RUN/mnt
+IMG=$OUT/abbild.img
+MAP=$OUT/abbild.map
+FILES=0
+LOOPS=()
+
+state() { # phase [message]; atomic, the web page polls it
+	local tmp
+	mkdir -p "$RUN"
+	tmp=$(mktemp "$RUN/.state.XXXXXX")
+	printf '{"phase":"%s","mode":"%s","out":"%s","message":"%s","files":%d,"time":%d}\n' \
+		"$1" "$MODE" "$OUT" "${2:-}" "$FILES" "$(date +%s)" >"$tmp"
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$RUN/state.json"
+}
+
+cleanup() {
+	local m l
+	for m in "$MNTS"/*/; do
+		if mountpoint -q "$m"; then umount "$m" || umount -l "$m" || true; fi
+	done
+	for l in "${LOOPS[@]}"; do losetup -d "$l" || true; done
+}
+
+on_err() { # "systemctl stop" makes ddrescue exit non-zero too: that is "stopped", not "failed"
+	if [[ $(systemctl show -P ActiveState diskrescue-job 2>/dev/null) == deactivating ]]; then
+		state stopped
+	else
+		state failed "Unerwarteter Fehler. Die bisher geretteten Daten bleiben erhalten."
+	fi
+	exit 1
+}
+trap on_err ERR
+trap 'state stopped; exit 143' TERM
+trap cleanup EXIT
+
+try_mount() { # device dir: read-only, without journal replay
+	local fs
+	fs=$(blkid -p -o value -s TYPE "$1" 2>/dev/null) || return 1 # -p: no stale cache
+	mkdir -p "$2"
+	case $fs in
+	ntfs) # ntfs-3g first: a corrupt MFT crashes a user-space process, not the kernel
+		ntfs-3g -o ro,nosuid,nodev,noexec "$1" "$2" 2>/dev/null ||
+			mount -t ntfs3 -o ro,nosuid,nodev,noexec "$1" "$2" ;;
+	ext2 | ext3 | ext4) mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$1" "$2" ;;
+	vfat | exfat | hfsplus | iso9660 | udf) mount -t "$fs" -o ro,nosuid,nodev,noexec "$1" "$2" ;;
+	*) return 1 ;;
+	esac
+}
+
+copy_from() { # mounted dir, number → Dateien/Partition-N; rsync goes on past read errors
+	local dest="$OUT/Dateien/Partition-$2" rc=0
+	mkdir -p "$dest"
+	state copying
+	rsync -rt --ignore-errors "$1/" "$dest/" || rc=$?
+	if ((rc == 11)); then # ENOSPC: say so instead of a generic error
+		state failed "Die Zielplatte ist voll. Bitte eine größere Zielplatte nehmen."
+		exit 1
+	fi
+	((rc == 0 || rc == 23 || rc == 24)) || return "$rc" # 23/24: some files unreadable/vanished
+	FILES=$((FILES + $(find "$dest" -type f | wc -l)))
+}
+
+open_image() {
+	local loop n=0 parts p start size
+	loop=$(losetup -r -P --show -f "$IMG")
+	LOOPS+=("$loop")
+	udevadm settle || true
+	mapfile -t parts < <(lsblk -lnpo NAME,TYPE "$loop" | awk '$2 == "part" { print $1 }')
+	((${#parts[@]})) || parts=("$loop") # no partition table: maybe a whole-disk filesystem
+	for p in "${parts[@]}"; do
+		n=$((n + 1))
+		if try_mount "$p" "$MNTS/$n"; then copy_from "$MNTS/$n" "$n"; fi
+	done
+	((FILES == 0)) || return 0
+	# Partition table gone (the classic case): look for NTFS boot sectors in the image
+	state scanning
+	while read -r start size; do
+		p=$(losetup -r --show -f -o "$start" --sizelimit "$size" "$IMG")
+		LOOPS+=("$p")
+		n=$((n + 1))
+		if try_mount "$p" "$MNTS/$n"; then copy_from "$MNTS/$n" "$n"; fi
+	done < <(python3 -I "$APP/rescue/ntfsscan.py" "$IMG")
+}
+
+carve() {
+	mkdir -p "$OUT/Gefunden"
+	# shortcut: photorec restarts from scratch (its /cmd resume is unreliable)
+	(cd "$OUT/Gefunden" && TERM=dumb photorec /log /d "$OUT/Gefunden/datei" /cmd "$IMG" \
+		partition_none,options,keep_corrupted_file_no,fileopt,everything,enable,wholespace,search) \
+		>/dev/null
+	FILES=$(find "$OUT/Gefunden" -type f ! -name 'photorec.*' ! -name report.xml | wc -l)
+}
+
+mkdir -p "$OUT" "$MNTS"
+state preparing
+if [[ $MODE == auto ]]; then
+	blockdev --setro "$SRC"
+	state imaging
+	ddrescue -d -n "$SRC" "$IMG" "$MAP" >/dev/null # fast pass: skip the hard areas
+	if ((RETRIES > 0)); then
+		ddrescue -d -r"$RETRIES" "$SRC" "$IMG" "$MAP" >/dev/null # then trim, scrape, retry
+	fi
+	state mounting
+	open_image
+	if ((FILES > 0)); then
+		state done
+		exit 0
+	fi
+fi
+state carving
+carve
+state done
