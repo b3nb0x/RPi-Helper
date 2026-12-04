@@ -1,6 +1,8 @@
 [Unit]
 Description=Auszugsdruck: Einrichtungs-Assistent und Statusseite (Port 80)
 After=network.target auszugsdruck-firstboot.service
+# firstboot must run first: secrets saved before the TPM key exists would block it for good
+Wants=auszugsdruck-firstboot.service
 
 [Service]
 User=auszugsdruck

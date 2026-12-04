@@ -126,3 +126,38 @@ def test_board_without_otp_may_create_key_file(monkeypatch, tmp_path):
     assert not secrets.has_otp_key_store()
     secrets.save({"pin": "1"})
     assert (paths.STATE_DIR / "secret.key").exists()
+
+
+def test_tpm_cred_makes_hardware_key_expected():
+    assert not secrets.hardware_key_expected()
+    secrets.save({"pin": "1"})  # fallback key file on a board without hardware key
+    paths.TPM_CRED.parent.mkdir(parents=True)
+    paths.TPM_CRED.write_bytes(b"sealed")
+    assert secrets.hardware_key_expected() and not secrets.has_otp_key_store()
+    with pytest.raises(secrets.SecretsError, match="Geräteschlüssel nicht lesbar"):
+        secrets.load()
+    with pytest.raises(secrets.SecretsError, match="Geräteschlüssel nicht lesbar"):
+        secrets.save({"pin": "2"})
+
+
+def test_tpm_cred_with_device_key_works():
+    paths.TPM_CRED.parent.mkdir(parents=True)
+    paths.TPM_CRED.write_bytes(b"sealed")
+    set_device_key()
+    secrets.save({"pin": "1"})
+    assert secrets.load() == {"pin": "1"}
+    assert not (paths.STATE_DIR / "secret.key").exists()
+
+
+def test_hidden_tpm_cred_fails_closed(monkeypatch):
+    """Service user cannot stat inside a root-only key dir: treat as sealed key, no fallback."""
+    from pathlib import Path
+
+    class Hidden(type(Path())):
+        def stat(self, *a, **k):
+            raise PermissionError
+
+    hidden = Hidden("/nonexistent/device.cred")
+    monkeypatch.setattr(secrets.paths, "TPM_CRED", hidden, raising=False)
+    monkeypatch.setattr(secrets, "has_otp_key_store", lambda: False)
+    assert secrets.hardware_key_expected()

@@ -2,7 +2,8 @@
 # pi-gen sub-stage: copy the app into the rootfs and run scripts/install.sh in the chroot.
 # Packages come from 00-packages-nr, so install.sh runs with AUSZUGSDRUCK_NO_APT=1.
 # Inputs (prepared by the release workflow, or by hand for a local build):
-#   files/app         the app: common sync printer assistant scripts pyproject.toml,
+#   files/app         the app: common sync printer assistant scripts pyproject.toml
+#                     requirements.lock,
 #                     with assistant/data/blz.csv from build/fetch-blz.py
 #                     (or set AUSZUGSDRUCK_SRC in the pi-gen config to another path)
 #   files/product-id  optional FinTS product ID (one line) → /etc/default/auszugsdruck;

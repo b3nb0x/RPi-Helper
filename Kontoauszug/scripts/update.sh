@@ -17,7 +17,7 @@ restart() {
 
 if [[ $1 == --rollback ]]; then
 	[[ -d $APP.old ]] || { echo "update.sh: no previous version" >&2; exit 1; }
-	mv --exchange "$APP.old" "$APP"
+	mv -T --exchange "$APP.old" "$APP"
 	restart
 	echo "update.sh: rolled back (the other version is now in $APP.old)"
 	exit 0
@@ -58,7 +58,7 @@ fi
 [[ -z $(find "$src" -type l -print -quit) ]] || die "$1 contains symlinks"
 [[ -x $src/scripts/install.sh ]] || die "$1 contains no app"
 
-# The new version's installer copies the app, pip-installs requirements-pi.lock, swaps the
+# The new version's installer copies the app, pip-installs requirements.lock, swaps the
 # app in and keeps the previous one as app.old. Note: the venv is shared, so --rollback
 # restores the code but not older locked packages.
 AUSZUGSDRUCK_NO_APT=1 "$src/scripts/install.sh" "$src"

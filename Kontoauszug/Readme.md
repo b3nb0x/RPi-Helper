@@ -52,6 +52,13 @@ aussieht). Sie kann kein Geld überweisen.
 3. Stecken Sie die Karte in den Raspberry Pi. Schließen Sie das Netzteil an.
    Nach etwa zwei Minuten ist die Box bereit.
 
+## Ohne Raspberry Pi installieren
+
+Fachleute können die Box auch auf einem eigenen Rechner mit Debian 13 installieren: virtuelle
+Maschine, PC oder anderer Einplatinenrechner (amd64 oder arm64). Dafür gibt es kein Abbild,
+sondern `scripts/install.sh`. Die Installation braucht eine eigene FinTS-Produkt-ID. Anleitung:
+[docs/installation-debian.md](docs/installation-debian.md).
+
 ## Einrichtung in 6 Schritten
 
 Die Einrichtung machen Sie mit dem Handy. Eine ausführliche Anleitung mit Hilfe bei Problemen
@@ -230,7 +237,7 @@ sha256sum -c SHA256SUMS
 ```
 
 **Lieferkette:** Die Bankliste von HBCI4Java ist auf einen Commit und eine SHA-256-Prüfsumme
-festgelegt. Python-Pakete kommen aus Debian oder mit Hash aus `requirements-pi.lock`.
+festgelegt. Python-Pakete kommen aus Debian oder mit Hash aus `requirements.lock`.
 Die GitHub Actions sind auf Commits festgelegt (pi-gen selbst auf den Zweig `arm64`).
 
 **Abnahmetest auf echter Hardware:** [docs/abnahmetest.md](docs/abnahmetest.md).

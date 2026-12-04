@@ -8,9 +8,15 @@ set -euo pipefail
 APP=/opt/auszugsdruck/app
 PY=/opt/auszugsdruck/venv/bin/python
 HELPER=/usr/local/lib/auszugsdruck/helper
-STATE=/var/lib/auszugsdruck
-CONFIG=/etc/auszugsdruck/config.yaml
-RUN_DIR=/run/auszugsdruck # root-owned tmpfs: never on the SD card
+R="" # path prefix for tests only, never as root (same rule as the helper)
+[[ $EUID -eq 0 ]] || R=${AUSZUGSDRUCK_ROOT:-}
+STATE=$R/var/lib/auszugsdruck
+CONFIG=$R/etc/auszugsdruck/config.yaml
+RUN_DIR=$R/run/auszugsdruck # root-owned tmpfs: never on the SD card
+# root-only: NOT under $STATE, which the service user owns (it could swap the file)
+KEY_DIR=$R/var/lib/auszugsdruck-key
+CRED=$KEY_DIR/device.cred
+CRED_NAME=auszugsdruck-device-key
 
 ensure_otp_key() {
 	command -v rpi-otp-private-key >/dev/null || return 0
@@ -27,23 +33,65 @@ ensure_otp_key() {
 		echo "firstboot: could not program the OTP key, the box cannot store credentials (update the firmware)" >&2
 }
 
-# The service user cannot read the OTP (/dev/vcio is root-only on Pi OS), so root hands it
-# a key derived from the OTP, never the OTP itself. No OTP key → no file (key-file fallback).
-write_device_key() {
-	local otp tmp
-	install -d -m 0755 "$RUN_DIR"
-	command -v rpi-otp-private-key >/dev/null || return 0
-	otp=$(rpi-otp-private-key 2>/dev/null) || return 0
-	otp=${otp//[[:space:]]/}
-	[[ $otp =~ ^[0-9a-fA-F]{64}$ && ! $otp =~ ^0+$ ]] || return 0 # all zeros = not programmed
+is_otp_board() { # same rule as ensure_otp_key and common/secrets.py
+	grep -qaE "brcm,bcm271[12]" /proc/device-tree/compatible 2>/dev/null
+}
+
+has_tpm() { systemd-creds has-tpm2 >/dev/null 2>&1 || [[ -e $R/dev/tpmrm0 ]]; }
+
+# Hex key (64 chars) on stdin → derived $RUN_DIR/device.key; nothing on invalid/zero input.
+# The service user cannot read the OTP or the TPM, so root hands it a key derived from them,
+# never the secret itself.
+store_device_key() {
+	local secret tmp
+	secret=$(cat)
+	secret=${secret//[[:space:]]/}
+	[[ $secret =~ ^[0-9a-fA-F]{64}$ && ! $secret =~ ^0+$ ]] || return 0 # all zeros = not programmed
 	tmp=$(umask 077 && mktemp "$RUN_DIR/.device.key.XXXXXX")
-	# OTP via stdin, off argv
-	printf '%s' "$otp" | python3 -I -c 'import hashlib, hmac, sys
+	# secret via stdin, off argv
+	printf '%s' "$secret" | python3 -I -c 'import hashlib, hmac, sys
 k = bytes.fromhex(sys.stdin.read())
 print(hmac.new(k, b"auszugsdruck secrets v1", hashlib.sha256).hexdigest())' >"$tmp"
 	chgrp auszugsdruck "$tmp"
 	chmod 0640 "$tmp"
 	mv -fT "$tmp" "$RUN_DIR/device.key"
+}
+
+# Boards without OTP: a random key sealed to the TPM, created once, never overwritten.
+tpm_device_key() {
+	local tmp
+	if [[ ! -e $CRED ]]; then
+		if [[ -e $STATE/secrets.bin ]]; then # made with the key file: a new key would lock it
+			echo "firstboot: secrets.bin exists, no TPM key is created" >&2
+			return 0
+		fi
+		install -d -m 0711 "$KEY_DIR" # 0711: the service user may stat device.cred (fail closed), not list or read
+		tmp=$(umask 077 && mktemp "$KEY_DIR/.device.cred.XXXXXX")
+		if od -An -v -tx1 -N32 /dev/urandom | tr -d ' \n' |
+			systemd-creds encrypt --with-key=tpm2 --tpm2-pcrs=7 --name="$CRED_NAME" - "$tmp" 2>/dev/null; then
+			sync -- "$tmp" # a power cut must not leave an empty cred behind
+			mv -fT "$tmp" "$CRED"
+			sync -- "$KEY_DIR"
+		else
+			rm -f "$tmp"
+			echo "firstboot: could not seal the device key to the TPM, using the key file" >&2
+			return 0
+		fi
+	fi
+	if ! systemd-creds decrypt --name="$CRED_NAME" "$CRED" - 2>/dev/null | store_device_key ||
+		[[ ! -e $RUN_DIR/device.key ]]; then
+		echo "firstboot: $CRED cannot be decrypted (TPM cleared or disk moved), no device key; the box cannot read its credentials" >&2
+	fi
+}
+
+write_device_key() {
+	install -d -m 0755 "$RUN_DIR"
+	if is_otp_board; then
+		command -v rpi-otp-private-key >/dev/null || return 0
+		rpi-otp-private-key 2>/dev/null | store_device_key || true
+	elif [[ -e $CRED ]] || has_tpm; then
+		tpm_device_key
+	fi
 }
 
 # $STATE belongs to the unprivileged user (symlinks to FIFOs/devices): write in root-owned
@@ -68,7 +116,8 @@ online() {
 	local c
 	c=$(nmcli networking connectivity check 2>/dev/null) || c=unknown
 	[[ $c == full ]] && return 0
-	[[ $c == unknown && -n $(ip route show default 2>/dev/null) ]] &&
+	# "none": NM may manage only Wi-Fi while ifupdown/networkd runs the LAN (generic Debian)
+	[[ $c == unknown || $c == none ]] && [[ -n $(ip route show default 2>/dev/null) ]] &&
 		timeout 5 getent hosts deb.debian.org >/dev/null
 }
 
@@ -83,6 +132,8 @@ online_within() { # seconds
 
 if [[ ${1:-} == --reset-button ]]; then
 	# own unit early in boot, so the 10 s window does not start after NetworkManager
+	# PCs/VMs have no device tree and no GPIO header
+	grep -qa "Raspberry Pi" /proc/device-tree/model 2>/dev/null || exit 0 # GPIO17 wiring is Pi-only
 	if (cd "$APP" && "$PY" scripts/reset-button.py); then
 		echo "firstboot: reset button held, setup hotspot follows"
 		# "button" = physical presence: the assistant allows the wizard without admin login
@@ -102,6 +153,12 @@ if [[ -f $STATE/setup-mode && ! -L $STATE/setup-mode ]]; then
 fi
 
 [[ ! -e $CONFIG || -e $STATE/setup-mode ]] || exit 0 # normal operation
+
+# Without a Wi-Fi device (PC, VM, wired SBC) the setup runs in the LAN.
+if ! nmcli -t -f TYPE device 2>/dev/null | grep -x wifi >/dev/null; then
+	echo "firstboot: no Wi-Fi device, no hotspot. Assistent: http://$(hostname).local or IP address"
+	exit 0
+fi
 
 # Hotspot only after a button reset or when offline. Otherwise (no config yet, or an admin
 # re-setup) the wizard runs in the home LAN at http://auszugsbox.local.

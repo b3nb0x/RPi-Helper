@@ -24,3 +24,26 @@ jobs:
       - run: pip install -e . pytest ruff
       - run: ruff check .
       - run: pytest -q
+
+  # Smoke test of the generic install path (plain Debian 13 on PCs/VMs/SBCs). No systemd in
+  # the container: install.sh handles that like the image chroot (enable works offline).
+  install-debian:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm] # amd64, arm64
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash scripts/install.sh
+      - name: Import the app with the box venv
+        working-directory: /opt/auszugsdruck/app
+        run: /opt/auszugsdruck/venv/bin/python -c "import fints, sync.run, assistant.app"
+      - name: Verify the installed units
+        run: |
+          if command -v systemd-analyze >/dev/null; then
+            systemd-analyze verify /etc/systemd/system/auszugsdruck-*.service \
+              /etc/systemd/system/auszugsdruck-*.timer /etc/systemd/system/auszugsdruck-*.path
+          fi
+      - name: Second run (update path, app swap)
+        run: AUSZUGSDRUCK_NO_APT=1 bash scripts/install.sh

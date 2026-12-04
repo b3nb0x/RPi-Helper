@@ -26,6 +26,21 @@ def has_otp_key_store():
     return any(chip in compatible for chip in OTP_CHIPS)
 
 
+def hardware_key_expected():
+    """OTP board, or firstboot has sealed a key to the TPM (device.cred exists)."""
+    return has_otp_key_store() or _tpm_cred_exists()
+
+
+def _tpm_cred_exists():
+    try:
+        paths.TPM_CRED.stat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True  # present but hidden from us (root-only dir): assume a sealed key, fail closed
+    return True
+
+
 def _device_key():
     """Hex key that firstboot (root) derives from the Pi's OTP; the service user cannot read
     the OTP itself. Returns None if missing or invalid."""
@@ -44,8 +59,8 @@ def using_fallback_key():
 def _key():
     ikm = _device_key()
     if ikm is None:
-        # a board with OTP must never silently fall back to a key file an attacker could plant
-        if has_otp_key_store():
+        # a hardware key must never silently fall back to a key file an attacker could plant
+        if hardware_key_expected():
             raise SecretsError("Geräteschlüssel nicht lesbar")
         key_file = paths.STATE_DIR / "secret.key"
         _create_key_file(key_file)

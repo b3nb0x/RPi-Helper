@@ -1,11 +1,22 @@
 #!/bin/bash
-# Installs the Auszugsdruck-Box onto Raspberry Pi OS (run as root). Used by the image
-# build inside the chroot and on a plain Pi OS for testing. Idempotent.
-#   install.sh [source dir]     (default: the checkout this script lives in)
+# Installs the Auszugsdruck-Box onto Raspberry Pi OS or plain Debian 13 (amd64/arm64) on a
+# dedicated machine or VM (run as root). Used by the image build inside the chroot. Idempotent.
+#   install.sh [--force] [--hostname] [source dir]   (default: the checkout it lives in)
+#   --force     replace a foreign /etc/nftables.conf (the box's firewall owns the whole ruleset)
+#   --hostname  rename the host to auszugsbox (always done on a Raspberry Pi)
 # AUSZUGSDRUCK_NO_APT=1 skips apt (update.sh, or when the image stage installed packages).
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
+FORCE=0 SET_HOSTNAME=0
+while [[ ${1:-} == --* ]]; do
+	case $1 in
+	--force) FORCE=1 ;;
+	--hostname) SET_HOSTNAME=1 ;;
+	*) echo "install.sh: unknown option $1" >&2; exit 2 ;;
+	esac
+	shift
+done
 SRC=$(cd "${1:-$(dirname "$(readlink -f "$0")")/..}" && pwd)
 BASE=/opt/auszugsdruck
 APP=$BASE/app
@@ -14,20 +25,58 @@ LIB=/usr/local/lib/auszugsdruck
 UNITS=/etc/systemd/system
 USER_NAME=auszugsdruck
 # python3-bleach ... python3-text-unidecode: fints' dependencies from Debian; the rest
-# (fints, sepaxml, lxml: too old in Trixie) is hash-pinned in requirements-pi.lock.
+# (fints, sepaxml, lxml: too old in Trixie) is hash-pinned in requirements.lock.
 PACKAGES=(python3-venv python3-flask python3-yaml python3-cryptography python3-requests
 	python3-waitress python3-libgpiod python3-bleach python3-mt-940 python3-enum-tools
 	python3-xmlschema python3-text-unidecode network-manager cups cups-ipp-utils
 	printer-driver-hpcups hplip avahi-daemon nftables sudo dnsmasq-base wpasupplicant
 	openssh-server unattended-upgrades)
 # dnsmasq-base: NM shared mode; openssh-server: admin toggle, off by default
+# Optional, installed when the distribution has them: what systemd-creds --with-key=tpm2
+# dlopens (TPM-bound device key on PCs/VMs with a TPM).
+TPM_LIBS=(libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64 libtss2-tctildr0t64
+	libtss2-tcti-device0t64)
+
+is_pi() { [[ -e /proc/device-tree/model ]] && grep -q "Raspberry Pi" /proc/device-tree/model; }
 
 [[ $EUID -eq 0 ]] || { echo "install.sh: run as root" >&2; exit 1; }
 [[ -d $SRC/common && -f $SRC/pyproject.toml ]] || { echo "install.sh: $SRC is no app" >&2; exit 1; }
 
+# The box's nftables.conf flushes the whole ruleset: never replace someone else's firewall
+# unasked. Ours (any version, once installed) and Debian's unchanged default are fine.
+NFT=/etc/nftables.conf
+if [[ $FORCE != 1 && -e $NFT && ! -d $APP ]] && ! cmp -s "$NFT" "$SRC/scripts/nftables.conf" &&
+	[[ $(md5sum <"$NFT" | cut -d' ' -f1) != "$(dpkg-query -W -f='${Conffiles}' nftables 2>/dev/null |
+		awk '$1 == "/etc/nftables.conf" {print $2}')" ]]; then
+	echo "install.sh: $NFT has own rules; the box would replace them with its firewall." >&2
+	echo "install.sh: meant for a dedicated machine. Back it up and rerun with --force." >&2
+	exit 1
+fi
+# firewalls/NAT that live outside nftables.conf (Docker, libvirt, ufw, firewalld)
+if [[ $FORCE != 1 && ! -d $APP ]]; then
+	for svc in firewalld ufw docker libvirtd; do
+		if systemctl is-enabled "$svc" >/dev/null 2>&1; then
+			echo "install.sh: $svc is active; the box's firewall would break it. Dedicated machine only, or --force." >&2
+			exit 1
+		fi
+	done
+fi
+
 if [[ ${AUSZUGSDRUCK_NO_APT:-0} != 1 ]]; then
+	# NetworkManager new on this host (plain Debian with ifupdown/systemd-networkd): let it
+	# handle only Wi-Fi (setup hotspot, WLAN step), the existing wired setup stays as it is.
+	if ! dpkg-query -W -f='${Status}' network-manager 2>/dev/null | grep -q 'ok installed'; then
+		mkdir -p /etc/NetworkManager/conf.d
+		printf '%s\n' '[keyfile]' 'unmanaged-devices=except:type:wifi' \
+			>/etc/NetworkManager/conf.d/90-auszugsdruck-wifi-only.conf
+	fi
 	apt-get update
-	DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${PACKAGES[@]}"
+	tpm=()
+	for p in "${TPM_LIBS[@]}"; do
+		if apt-cache show "$p" >/dev/null 2>&1; then tpm+=("$p"); fi
+	done
+	DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${PACKAGES[@]}" \
+		"${tpm[@]}"
 fi
 
 # user: lpadmin for CUPS queues. No video group: the OTP is read by root (firstboot.sh),
@@ -49,14 +98,14 @@ runuser -u "$USER_NAME" -- install -d -m 0750 /var/lib/auszugsdruck/queue \
 # resolution against PyPI as root)
 [[ -x $VENV/bin/python ]] || python3 -m venv --system-site-packages "$VENV"
 "$VENV/bin/pip" install --disable-pip-version-check --quiet --no-cache-dir --no-deps \
-	--require-hashes -r "$SRC/requirements-pi.lock"
+	--require-hashes -r "$SRC/requirements.lock"
 rm -rf /root/.cache/pip
 
 # app: stage next to the live copy, then swap in one rename; previous version → app.old
 rm -rf "$APP.new"
 mkdir -p "$APP.new"
 cp -a "$SRC/common" "$SRC/sync" "$SRC/printer" "$SRC/assistant" "$SRC/scripts" \
-	"$SRC/pyproject.toml" "$SRC/requirements-pi.lock" "$APP.new/"
+	"$SRC/pyproject.toml" "$SRC/requirements.lock" "$APP.new/"
 find "$APP.new" -name __pycache__ -prune -exec rm -rf {} +
 # blz.csv is generated at image build: a plain git checkout has none, keep the installed one
 if [[ ! -e $APP.new/assistant/data/blz.csv && -e $APP/assistant/data/blz.csv ]]; then
@@ -66,7 +115,8 @@ fi
 chown -R root:root "$APP.new"
 chmod -R go-w "$APP.new"
 if [[ -d $APP ]]; then
-	mv --exchange "$APP.new" "$APP" # renameat2(RENAME_EXCHANGE), coreutils >= 9.5 (Trixie)
+	# renameat2(RENAME_EXCHANGE), coreutils >= 9.5 (Trixie); -T, else mv moves into $APP
+	mv -T --exchange "$APP.new" "$APP"
 	rm -rf "$APP.old"
 	mv "$APP.new" "$APP.old"
 else
@@ -90,12 +140,15 @@ install -D -m 0644 "$APP/scripts/tmpfiles-auszugsdruck.conf" /usr/lib/tmpfiles.d
 printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' \
 	'Unattended-Upgrade::Automatic-Reboot "false";' >/etc/apt/apt.conf.d/20auto-upgrades
 
-# hostname → http://auszugsbox.local via avahi
-echo auszugsbox >/etc/hostname
-if grep -q '^127\.0\.1\.1' /etc/hosts; then
-	sed -i 's/^127\.0\.1\.1.*/127.0.1.1\tauszugsbox/' /etc/hosts
-else
-	printf '127.0.1.1\tauszugsbox\n' >>/etc/hosts
+# hostname → http://auszugsbox.local via avahi. A generic host keeps its name (avahi
+# announces <hostname>.local); the Pi image gets it from pi-gen (TARGET_HOSTNAME).
+if [[ $SET_HOSTNAME == 1 ]] || is_pi; then
+	echo auszugsbox >/etc/hostname
+	if grep -q '^127\.0\.1\.1' /etc/hosts; then
+		sed -i 's/^127\.0\.1\.1.*/127.0.1.1\tauszugsbox/' /etc/hosts
+	else
+		printf '127.0.1.1\tauszugsbox\n' >>/etc/hosts
+	fi
 fi
 
 # Pi OS keeps WLAN rfkill-blocked until a country is set; the hotspot needs it
@@ -114,3 +167,13 @@ if [[ ! -e /etc/auszugsdruck/config.yaml ]]; then
 	systemctl disable ssh.service 2>/dev/null || true
 fi
 echo "install.sh: done ($SRC -> $APP)"
+name=$(cat /etc/hostname 2>/dev/null || hostname)
+echo "install.sh: assistant at http://${name:-auszugsbox}.local (after a reboot if renamed)," \
+	"or http://<IP>: $(hostname -I 2>/dev/null || echo '?')"
+# The WLAN step and the setup hotspot need a Wi-Fi device managed by NetworkManager
+if [[ -d /run/systemd/system ]] &&
+	! nmcli -t -f TYPE,STATE device 2>/dev/null |
+	awk -F: '$1 == "wifi" && $2 != "unmanaged" {f = 1} END {exit !f}'; then
+	echo "install.sh: note: NetworkManager manages no Wi-Fi device here. Setup via LAN works;" \
+		"the WLAN step and the setup hotspot need NM-managed Wi-Fi."
+fi

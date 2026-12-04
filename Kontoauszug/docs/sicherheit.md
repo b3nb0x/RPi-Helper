@@ -44,6 +44,18 @@ OTP heißt „one-time programmable“: ein kleiner Speicher im Chip des Raspber
 einmal beschreiben kann. Beim ersten Start schreibt `firstboot.sh` dort einen zufälligen
 Schlüssel hinein (`rpi-otp-private-key`). Das lässt sich nicht rückgängig machen.
 
+**Woher der Schlüssel kommt**, in dieser Reihenfolge:
+
+1. **OTP** auf Raspberry Pi 4 und 5 (mit Raspberry Pi OS, also dem Abbild).
+2. **TPM 2.0** auf anderen Rechnern und VMs ([installation-debian.md](installation-debian.md)):
+   `firstboot.sh` erzeugt einmal einen zufälligen Schlüssel, bindet ihn mit
+   `systemd-creds --with-key=tpm2` an das TPM und legt ihn in
+   `/var/lib/auszugsdruck-key/device.cred` (nur root). Bei jedem Start entschlüsselt root ihn
+   und leitet daraus den Geräteschlüssel ab, wie beim OTP. In einer VM liegt der Zustand des
+   vTPM auf dem Host: Wer den Host verwaltet, kann alles lesen.
+3. **Schlüsseldatei** auf der Karte oder Platte, wenn es weder OTP noch TPM gibt (siehe
+   „Ersatzschlüssel“ unten). Die Statusseite zeigt dann einen Hinweis.
+
 Bei **jedem** Start liest root den OTP-Schlüssel, leitet daraus einen Geräteschlüssel ab
 (HMAC-SHA256) und legt ihn in `/run/auszugsdruck/device.key` (Rechte 0640, Gruppe
 `auszugsdruck`). `/run` liegt nur im Arbeitsspeicher, nie auf der Karte. Der Dienstbenutzer kann
@@ -73,7 +85,7 @@ nicht möglich (siehe [betrieb.md](betrieb.md#sicherung)).
 **Ersatzschlüssel nur auf Geräten ohne OTP-Schlüssel:** Auf Raspberry Pi 4 und 5 (und
 Varianten) verweigert die Box eine Schlüsseldatei auf der Karte. Fehlt dort der
 Geräteschlüssel, speichert sie keine Zugangsdaten („Geräteschlüssel nicht lesbar“). Auf
-Geräten ohne diesen Schlüsselspeicher (Pi 3B+, Zero 2 W, Testrechner) erzeugt sie eine
+Geräten ohne OTP und ohne TPM (Pi 3B+, Zero 2 W, Rechner oder VM ohne TPM) erzeugt sie eine
 zufällige Schlüsseldatei `/var/lib/auszugsdruck/secret.key` (0600). Die Box funktioniert dann,
 aber das Versprechen „die Karte allein ist wertlos“ gilt **nicht**: Wer die Karte hat, hat
 auch die Schlüsseldatei und kann PIN und Bank-Sitzung entschlüsseln. Die Statusseite zeigt
@@ -91,7 +103,9 @@ Einwegumrechnung; das Passwort lässt sich daraus nicht zurückgewinnen).
 
 Die Produkt-ID steht in `/etc/default/auszugsdruck` (gehört root, der Dienstbenutzer kann sie
 nicht ändern). Sie kommt beim Bau aus dem GitHub-Secret `FINTS_PRODUCT_ID`. Sie ist **kein
-Geheimnis**: Jeder kann sie aus dem öffentlichen Abbild lesen.
+Geheimnis**: Jeder kann sie aus dem öffentlichen Abbild lesen. Bei einer Installation aus dem
+Quellcode trägt der Betreiber seine eigene ID dort ein (`AUSZUGSDRUCK_PRODUCT_ID=…`, siehe
+[installation-debian.md](installation-debian.md#produkt-id-für-fints)).
 
 ### Rechte-Trennung und Root-Helfer
 
@@ -161,7 +175,7 @@ und keine symbolischen Links enthält. Danach lädt es die Firewall neu.
 
 - Bankliste (FinTS-Adressen) von HBCI4Java: auf einen Commit und eine SHA-256-Prüfsumme
   festgelegt (`build/fetch-blz.py`). Die Adressen entscheiden, wohin die PIN geht.
-- Python-Pakete: aus Debian oder mit Hash aus `requirements-pi.lock` (`pip --require-hashes`).
+- Python-Pakete: aus Debian oder mit Hash aus `requirements.lock` (`pip --require-hashes`).
 - GitHub Actions auf Commits festgelegt; pi-gen selbst nur auf den Zweig `arm64`.
 - Jedes Release hat `SHA256SUMS` als eigene Datei und einen Herkunftsnachweis von GitHub
   (build provenance attestation). Prüfen:

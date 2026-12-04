@@ -3,6 +3,8 @@ Description=Auszugsdruck: Reset-Taste prüfen (10 s, früh beim Start)
 # early: the 10 s window must not wait for NetworkManager or cloud services
 After=local-fs.target
 Before=NetworkManager.service auszugsdruck-firstboot.service
+# GPIO button only on boards with a device tree (Pi); PCs and VMs have none
+ConditionPathExists=/proc/device-tree/model
 
 [Service]
 Type=oneshot

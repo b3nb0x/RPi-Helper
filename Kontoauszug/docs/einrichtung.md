@@ -14,6 +14,7 @@ Die Einrichtung dauert etwa 20 Minuten. Machen Sie sie in einem Zug.
 | Raspberry Pi 3B+ | Läuft, aber mit schwächerem Schutz: Der Chip hat keinen OTP-Schlüsselspeicher, die Box legt den Schlüssel als Datei auf die Karte. Die Karte allein ist dann **nicht** wertlos, siehe [sicherheit.md](sicherheit.md#ersatzschlüssel-nur-auf-geräten-ohne-otp-schlüssel). Als Testgerät ideal, weil nichts unwiderruflich in den Chip geschrieben wird. |
 | Raspberry Pi Zero 2 W | Ungetestet, nur 512 MB Arbeitsspeicher, das wird eng. Gleicher schwächerer Schutz wie beim Pi 3B+. |
 | Raspberry Pi Zero W, Zero, Pi 1, Pi 2 | **Nicht unterstützt.** Der Prozessor ist ARMv6 oder 32 Bit; das Abbild ist 64 Bit. |
+| Anderer Rechner oder VM mit Debian 13 | Nur für Fachleute, ohne Abbild: siehe [installation-debian.md](installation-debian.md). |
 
 Auf Pi 4 und Pi 5 schreibt der erste Start einen Schlüssel unwiderruflich in den Chip
 (OTP). Nehmen Sie für Versuche ein eigenes Gerät.

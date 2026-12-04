@@ -51,7 +51,7 @@ jobs:
         run: |
           mkdir -p "$FILES/app"
           # the same set install.sh copies
-          cp -a common sync printer assistant scripts pyproject.toml "$FILES/app/"
+          cp -a common sync printer assistant scripts pyproject.toml requirements.lock "$FILES/app/"
           find "$FILES/app" -name __pycache__ -prune -exec rm -rf {} +
           # Release images must carry the product ID; a manual build may go without
           # (the box then reports "Produkt-ID fehlt"). Never echoed.
@@ -130,7 +130,9 @@ jobs:
           gh release create "$TAG" "$ZIP" "$SUMS" --verify-tag --title "Auszugsdruck-Box $TAG"
           --notes "SD-Karten-Abbild für Raspberry Pi 4 und 5 (Pi 3B+ läuft, mit schwächerem Schutz). Mit Raspberry Pi Imager
           (ohne Anpassungen) oder balenaEtcher auf die Karte schreiben. Prüfsumme in SHA256SUMS
-          (auch in der ZIP-Datei); Herkunftsnachweis: gh attestation verify <zip> -R ${{ github.repository }}."
+          (auch in der ZIP-Datei); Herkunftsnachweis: gh attestation verify <zip> -R ${{ github.repository }}.
+          Ohne Raspberry Pi: Installation auf Debian 13 (amd64/arm64, eigener Rechner oder VM) siehe
+          ${{ github.server_url }}/${{ github.repository }}/blob/$TAG/Kontoauszug/docs/installation-debian.md"
 
       - name: Upload image (manual run)
         if: "!startsWith(github.ref, 'refs/tags/kontoauszug-v')"

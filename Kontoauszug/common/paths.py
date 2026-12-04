@@ -15,6 +15,7 @@ def __getattr__(name):
         "STATUS_DIR": state / "status",
         "STATE_DB": state / "state.db",
         "SECRETS": state / "secrets.bin",
+        "TPM_CRED": Path(root + "/var/lib/auszugsdruck-key/device.cred"),  # root-only, TPM-sealed
         "DEVICE_KEY": Path(root + "/run/auszugsdruck/device.key"),  # written by root at boot
     }
     try:

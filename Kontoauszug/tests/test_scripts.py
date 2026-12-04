@@ -315,7 +315,7 @@ def test_install_sh_hardening():
     assert 'usermod -aG lpadmin "$USER_NAME"' in INSTALL and "lpadmin video" not in INSTALL
     assert 'gpasswd -d "$USER_NAME" video' in INSTALL
     assert "--no-deps" in INSTALL and "--require-hashes -r" in INSTALL
-    assert "requirements-pi.lock" in INSTALL and "rm -rf /root/.cache/pip" in INSTALL
+    assert "requirements.lock" in INSTALL and "rm -rf /root/.cache/pip" in INSTALL
     assert "auszugsdruck-reset-button.service" in INSTALL
     assert 'Unattended-Upgrade::Automatic-Reboot "false"' in INSTALL
     assert 'APT::Periodic::Unattended-Upgrade "1"' in INSTALL
@@ -332,8 +332,8 @@ def test_tmpfiles_retention():
 
 
 def _lock():
-    """{name: (version, [hashes])} from requirements-pi.lock."""
-    text = (REPO / "requirements-pi.lock").read_text().replace("\\\n", " ")
+    """{name: (version, [hashes])} from requirements.lock."""
+    text = (REPO / "requirements.lock").read_text().replace("\\\n", " ")
     out = {}
     for line in text.splitlines():
         line = line.strip()

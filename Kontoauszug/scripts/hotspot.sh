@@ -15,15 +15,17 @@
 # grep without -q: with pipefail, -q can SIGPIPE nmcli and turn a match into failure
 HOTSPOT_CON=auszugsbox-setup
 HOTSPOT_SSID=Auszugsbox-Setup
-WIFI_IF=wlan0
 
 hotspot_active() {
 	nmcli -t -f NAME connection show --active | grep -xF "$HOTSPOT_CON" >/dev/null
 }
 
 hotspot_ensure() {
+	local wifi_if
 	nmcli -t -f NAME connection show | grep -xF "$HOTSPOT_CON" >/dev/null && return
-	nmcli connection add type wifi ifname "$WIFI_IF" con-name "$HOTSPOT_CON" \
+	# first Wi-Fi device: wlan0 on the Pi, e.g. wlp2s0 on a PC
+	wifi_if=$(nmcli -t -f DEVICE,TYPE device | awk -F: '$2 == "wifi" { print $1; exit }')
+	nmcli connection add type wifi ifname "${wifi_if:-wlan0}" con-name "$HOTSPOT_CON" \
 		autoconnect no ssid "$HOTSPOT_SSID" \
 		802-11-wireless.mode ap 802-11-wireless.band bg \
 		ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled >/dev/null
