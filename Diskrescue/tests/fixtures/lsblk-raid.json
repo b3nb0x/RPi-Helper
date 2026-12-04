@@ -1,0 +1,177 @@
+{
+ "blockdevices": [
+  {
+   "name": "mmcblk0",
+   "type": "disk",
+   "size": 31914983424,
+   "model": null,
+   "serial": "0x1c2a3b4d",
+   "tran": null,
+   "fstype": null,
+   "label": null,
+   "mountpoint": null,
+   "children": [
+    {
+     "name": "mmcblk0p1",
+     "type": "part",
+     "size": 536870912,
+     "fstype": "vfat",
+     "label": "bootfs",
+     "mountpoint": "/boot/firmware"
+    },
+    {
+     "name": "mmcblk0p2",
+     "type": "part",
+     "size": 31373099008,
+     "fstype": "ext4",
+     "label": "rootfs",
+     "mountpoint": "/"
+    }
+   ]
+  },
+  {
+   "name": "sdb",
+   "type": "disk",
+   "size": 16000900661248,
+   "model": "WD Elements 16TB",
+   "serial": "2BKL9MZN",
+   "tran": "usb",
+   "fstype": null,
+   "label": null,
+   "mountpoint": null,
+   "children": [
+    {
+     "name": "sdb1",
+     "type": "part",
+     "size": 16000899612672,
+     "fstype": "exfat",
+     "label": "Rettung",
+     "mountpoint": null
+    }
+   ]
+  },
+  {
+   "name": "sdc",
+   "type": "disk",
+   "size": 4000787030016,
+   "model": "WDC WD40EFRX-68N32N0",
+   "serial": "WD-WCC7K1",
+   "tran": "usb",
+   "fstype": null,
+   "label": null,
+   "uuid": null,
+   "mountpoint": null,
+   "children": [
+    {
+     "name": "sdc1",
+     "type": "part",
+     "size": 2550005760,
+     "fstype": "linux_raid_member",
+     "label": null,
+     "uuid": "1f2a7c3e-5b11-e3a9-d1b2-0a3c4e5f6071",
+     "mountpoint": null
+    },
+    {
+     "name": "sdc2",
+     "type": "part",
+     "size": 2147483648,
+     "fstype": "linux_raid_member",
+     "label": null,
+     "uuid": "8c0d1e2f-3a4b-5c6d-7e8f-9a0b1c2d3e4f",
+     "mountpoint": null
+    },
+    {
+     "name": "sdc5",
+     "type": "part",
+     "size": 3995773291008,
+     "fstype": "linux_raid_member",
+     "label": "DiskStation:2",
+     "uuid": "5e3a1f92:7c4b0d18:a2e6f135:90b8c4d7",
+     "mountpoint": null
+    }
+   ]
+  },
+  {
+   "name": "sdd",
+   "type": "disk",
+   "size": 4000787030016,
+   "model": "WDC WD40EFRX-68N32N0",
+   "serial": "WD-WCC7K2",
+   "tran": "usb",
+   "fstype": null,
+   "label": null,
+   "uuid": null,
+   "mountpoint": null,
+   "children": [
+    {
+     "name": "sdd1",
+     "type": "part",
+     "size": 2550005760,
+     "fstype": "linux_raid_member",
+     "label": null,
+     "uuid": "1f2a7c3e-5b11-e3a9-d1b2-0a3c4e5f6071",
+     "mountpoint": null
+    },
+    {
+     "name": "sdd2",
+     "type": "part",
+     "size": 2147483648,
+     "fstype": "linux_raid_member",
+     "label": null,
+     "uuid": "8c0d1e2f-3a4b-5c6d-7e8f-9a0b1c2d3e4f",
+     "mountpoint": null
+    },
+    {
+     "name": "sdd5",
+     "type": "part",
+     "size": 3995773291008,
+     "fstype": "linux_raid_member",
+     "label": "DiskStation:2",
+     "uuid": "5e3a1f92:7c4b0d18:a2e6f135:90b8c4d7",
+     "mountpoint": null
+    }
+   ]
+  },
+  {
+   "name": "sde",
+   "type": "disk",
+   "size": 4000787030016,
+   "model": "WDC WD40EFRX-68N32N0",
+   "serial": "WD-WCC7K3",
+   "tran": "usb",
+   "fstype": null,
+   "label": null,
+   "uuid": null,
+   "mountpoint": null,
+   "children": [
+    {
+     "name": "sde1",
+     "type": "part",
+     "size": 2550005760,
+     "fstype": "linux_raid_member",
+     "label": null,
+     "uuid": "1f2a7c3e-5b11-e3a9-d1b2-0a3c4e5f6071",
+     "mountpoint": null
+    },
+    {
+     "name": "sde2",
+     "type": "part",
+     "size": 2147483648,
+     "fstype": "linux_raid_member",
+     "label": null,
+     "uuid": "8c0d1e2f-3a4b-5c6d-7e8f-9a0b1c2d3e4f",
+     "mountpoint": null
+    },
+    {
+     "name": "sde5",
+     "type": "part",
+     "size": 3995773291008,
+     "fstype": "linux_raid_member",
+     "label": "DiskStation:2",
+     "uuid": "5e3a1f92:7c4b0d18:a2e6f135:90b8c4d7",
+     "mountpoint": null
+    }
+   ]
+  }
+ ]
+}

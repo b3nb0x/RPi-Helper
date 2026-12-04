@@ -11,4 +11,9 @@ nftables
 sudo
 network-manager
 unattended-upgrades
+mdadm
+lvm2
+sleuthkit
+libfsapfs-utils
+hfsprogs
 rpi-eeprom

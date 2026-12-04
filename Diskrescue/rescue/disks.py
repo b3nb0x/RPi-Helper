@@ -1,11 +1,14 @@
 """Pure helpers: turn lsblk/smartctl JSON into what the web page shows. No I/O here."""
 # SPDX-License-Identifier: Apache-2.0
+import re
 
 # Filesystems the box can write the rescue folder to. vfat is missing on purpose:
 # it cannot hold the disk image (files > 4 GiB).
 TARGET_FS = ("exfat", "ntfs", "ext4")
 BOOT_MOUNTS = ("/", "/boot/firmware", "/boot")
 GIB = 1024**3
+MAX_SOURCES = 8  # same limit as scripts/helper
+RAID_FS = ("linux_raid_member", "isw_raid_member", "ddf_raid_member")
 
 
 def pick_ids(links: dict[str, str]) -> dict[str, str]:
@@ -14,7 +17,7 @@ def pick_ids(links: dict[str, str]) -> dict[str, str]:
     wwn-* and partition links are skipped; bus names (usb-, ata-, nvme-) win."""
     out: dict[str, str] = {}
     for name in sorted(links):
-        if name.startswith("wwn-") or "-part" in name:
+        if name.startswith("wwn-") or re.search(r"-part\d+$", name):
             continue
         out.setdefault(links[name], name)
     return out
@@ -26,6 +29,7 @@ def _parts(dev: dict) -> list[dict]:
             "name": c.get("name", ""),
             "fstype": c.get("fstype") or "",
             "label": c.get("label") or "",
+            "uuid": c.get("uuid") or "",
             "size": int(c.get("size") or 0),
             "mountpoint": c.get("mountpoint") or "",
         }
@@ -35,12 +39,17 @@ def _parts(dev: dict) -> list[dict]:
 
 
 def parse_lsblk(data: dict, ids: dict[str, str]) -> list[dict]:
-    """Disks from `lsblk -J -b -o NAME,TYPE,SIZE,MODEL,SERIAL,TRAN,FSTYPE,LABEL,MOUNTPOINT`."""
+    """Disks from `lsblk -J -b -o NAME,TYPE,SIZE,MODEL,SERIAL,TRAN,FSTYPE,LABEL,UUID,MOUNTPOINT`.
+
+    lsblk reads the udev database: nothing here touches the disks themselves."""
     disks = []
     for dev in data.get("blockdevices") or []:
         if dev.get("type") != "disk" or int(dev.get("size") or 0) == 0:
             continue
         parts = _parts(dev)
+        whole = {"fstype": dev.get("fstype") or "", "label": dev.get("label") or "",
+                 "uuid": dev.get("uuid") or "", "size": int(dev.get("size") or 0)}
+        members = [p for p in [whole, *parts] if p["fstype"] in RAID_FS]
         boot = dev.get("mountpoint") in BOOT_MOUNTS or any(
             p["mountpoint"] in BOOT_MOUNTS for p in parts
         )
@@ -54,6 +63,9 @@ def parse_lsblk(data: dict, ids: dict[str, str]) -> list[dict]:
                 "size": int(dev["size"]),
                 "parts": parts,
                 "boot": boot,
+                # RAID member: {array uuid: name}; the biggest partition holds the data array
+                "raid": {p["uuid"]: p["label"] for p in sorted(members, key=lambda p: p["size"])},
+                "raid_kind": members[0]["fstype"] if members else "",
             }
         )
     return disks
@@ -96,23 +108,62 @@ def smart_summary(data: dict | None) -> dict:
     }
 
 
-def check_pair(src: dict | None, dst: dict | None) -> list[str]:
-    """Why these two disks cannot be used together (German, for the page). Empty = fine."""
+def raid_groups(disks: list[dict]) -> list[dict]:
+    """Attached disks that belong to one RAID (they share an array uuid).
+
+    [{"name": "DiskStation:2", "ids": [by-id names], "kind": "linux_raid_member"}]"""
+    groups: list[dict] = []
+    for d in disks:
+        if not d.get("raid") or d["boot"]:
+            continue
+        hit = next((g for g in groups if g["uuids"] & d["raid"].keys()), None)
+        if hit is None:
+            hit = {"uuids": set(), "ids": [], "name": "", "kind": d["raid_kind"]}
+            groups.append(hit)
+        hit["uuids"] |= d["raid"].keys()
+        hit["ids"].append(d["id"])
+        hit["name"] = list(d["raid"].values())[-1] or hit["name"]
+    return [{"name": g["name"] or "ohne Namen", "ids": g["ids"], "kind": g["kind"]}
+            for g in groups]
+
+
+def check_sources(srcs: list[dict | None], dst: dict | None) -> list[str]:
+    """Why these disks cannot be used together (German, for the page). Empty = fine."""
+    if not srcs or not dst:
+        return ["Bitte mindestens eine defekte Platte und eine Zielplatte auswählen."]
+    if any(s is None for s in srcs):
+        return ["Eine gewählte defekte Platte ist nicht angeschlossen. Bitte neu auswählen."]
     errors = []
-    if not src or not dst:
-        return ["Bitte eine defekte Platte und eine Zielplatte auswählen."]
-    if src["boot"] or dst["boot"]:
+    if len(srcs) > MAX_SOURCES:
+        errors.append(f"Höchstens {MAX_SOURCES} defekte Platten auf einmal.")
+    if dst["boot"] or any(s["boot"] for s in srcs):
         errors.append("Die Speicherkarte der Box kann nicht gewählt werden.")
-    if src["name"] == dst["name"]:
+    if any(s["name"] == dst["name"] for s in srcs):
         errors.append("Defekte Platte und Zielplatte müssen verschiedene Platten sein.")
-    if not src["id"] or not dst["id"]:
+    if not dst["id"] or not all(s["id"] for s in srcs):
         errors.append("Eine Platte hat keine eindeutige Kennung. Bitte anders anschließen.")
     part = target_partition(dst)
     if part is None:
         errors.append("Die Zielplatte muss zuerst formatiert werden (siehe unten).")
-    elif part["size"] < src["size"] + GIB:
-        errors.append("Die Zielplatte ist zu klein. Sie muss größer sein als die defekte Platte.")
+    elif part["size"] < sum(s["size"] for s in srcs) + GIB * len(srcs):
+        errors.append("Die Zielplatte ist zu klein. Sie muss größer sein als alle defekten "
+                      "Platten zusammen.")
     return errors
+
+
+def raid_hints(srcs: list[dict], disks: list[dict]) -> list[str]:
+    """Not an error, but worth saying: part of a RAID chosen, the rest not."""
+    chosen = {s["id"] for s in srcs if s}
+    hints = []
+    for g in raid_groups(disks):
+        if g["kind"] != "linux_raid_member":
+            hints.append(f"„{g['name']}“ ist ein Onboard-RAID (Intel/DDF). Die Box kopiert die "
+                         "Platten, setzt den Verbund aber nicht zusammen.")
+        missing = [i for i in g["ids"] if i not in chosen]
+        if chosen & set(g["ids"]) and missing:
+            hints.append(f"Zum RAID-Verbund „{g['name']}“ gehören noch {len(missing)} weitere "
+                         "angeschlossene Platte(n). Sie sollten auch als defekt gewählt werden.")
+    return hints
 
 
 def throttled_warning(text: str) -> str:

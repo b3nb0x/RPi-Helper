@@ -43,10 +43,12 @@ def test_index_lists_disks(box):
 def test_choose_and_start(box):
     client, calls = box
     client.post("/auswahl", data={"src": "usb-WD-0:0", "dst": "usb-SG-0:0", "retries": "3"})
-    assert system.load_choice() == {"src": "usb-WD-0:0", "dst": "usb-SG-0:0", "retries": "3"}
+    assert system.load_choice() == {"src": ["usb-WD-0:0"], "dst": "usb-SG-0:0", "retries": "3"}
     client.post("/start", data={"mode": "auto"})
-    assert calls == [("start", "auto", "/dev/disk/by-id/usb-WD-0:0",
-                      "/dev/disk/by-id/usb-SG-0:0", "3")]
+    client.post("/start", data={"mode": "deleted"})
+    assert calls == [("start", m, "/dev/disk/by-id/usb-SG-0:0", "3", "/dev/disk/by-id/usb-WD-0:0")
+                     for m in ("auto", "deleted")]
+    assert client.post("/start", data={"mode": "rm"}).status_code == 400
 
 
 def test_choose_rejects_same_disk_and_boot_card(box):
@@ -61,14 +63,14 @@ def test_choose_rejects_same_disk_and_boot_card(box):
 def test_start_refused_when_target_unusable(box):
     client, calls = box
     # sda: no filesystem
-    system.save_choice({"src": "usb-SG-0:0", "dst": "usb-WD-0:0", "retries": "1"})
+    system.save_choice({"src": ["usb-SG-0:0"], "dst": "usb-WD-0:0", "retries": "1"})
     r = client.post("/start", data={"mode": "auto"}, follow_redirects=True)
     assert "formatiert" in r.get_data(as_text=True) and calls == []
 
 
 def test_format_needs_word_and_matching_size(box):
     client, calls = box
-    system.save_choice({"src": "usb-SG-0:0", "dst": "usb-WD-0:0", "retries": "1"})
+    system.save_choice({"src": ["usb-SG-0:0"], "dst": "usb-WD-0:0", "retries": "1"})
     size = "1000204886016"
     client.post("/formatieren", data={"confirm": "ja", "size": size})
     client.post("/formatieren", data={"confirm": "FORMATIEREN", "size": "123"})
@@ -80,7 +82,7 @@ def test_format_needs_word_and_matching_size(box):
 def test_choice_follows_disk_after_replug(box, monkeypatch):
     """Review finding: sdX swapped after a reboot must not move the roles to other disks."""
     client, calls = box
-    system.save_choice({"src": "usb-WD-0:0", "dst": "usb-SG-0:0", "retries": "1"})
+    system.save_choice({"src": "usb-WD-0:0", "dst": "usb-SG-0:0", "retries": "1"})  # v0.1 file
     data = json.loads((FIX / "lsblk.json").read_text())
     swapped = {"sda": "usb-SG-0:0", "sdb": "usb-WD-0:0"}  # names swapped, disks kept
     monkeypatch.setattr(system, "list_disks", lambda: disks.parse_lsblk(data, swapped))
@@ -109,11 +111,29 @@ def test_interrupted_job_detected(box, isolated):
     assert system.job_state()["phase"] == "interrupted"
 
 
-@pytest.mark.parametrize("state", ["idle", "running", "done"])
+def test_raid_group_marked_with_one_button(monkeypatch):
+    data = json.loads((FIX / "lsblk-raid.json").read_text())
+    ids = {"sdb": "usb-T", "sdc": "ata-1", "sdd": "ata-2", "sde": "ata-3"}
+    monkeypatch.setattr(system, "list_disks", lambda: disks.parse_lsblk(data, ids))
+    monkeypatch.setattr(system, "smart", lambda d: disks.smart_summary(None))
+    monkeypatch.setattr(system, "job_active", lambda: False)
+    monkeypatch.setattr(system, "power_warning", lambda: "")
+    client = webapp.app.test_client()
+    client.environ_base["HTTP_ORIGIN"] = "http://localhost"
+    html = client.get("/").get_data(as_text=True)
+    assert "RAID-Verbund <b>„DiskStation:2“</b>" in html and 'value="ata-1 ata-2 ata-3"' in html
+    client.post("/auswahl", data={"src": "ata-1", "raid": "ata-1 ata-2 ata-3", "dst": "usb-T"})
+    assert system.load_choice()["src"] == ["ata-1", "ata-2", "ata-3"]
+    assert "Alle als defekt markieren" not in client.get("/").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("state", ["idle", "running", "done", "raid"])
 def test_demo_pages_render(monkeypatch, state):
     monkeypatch.setattr(system, "DEMO", state)
     html = webapp.app.test_client().get("/").get_data(as_text=True)
-    assert "WD Elements 2621" in html
+    assert "WD Elements" in html
+    if state == "raid":
+        assert "1 weitere" in html and "DiskStation:2" in html
     if state == "running":
         assert "Anhalten" in html and "41.2 %" in html
     if state == "done":

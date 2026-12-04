@@ -1,0 +1,6 @@
+# /etc/default/mdadm for Diskrescue: no assembly in the initramfs, no checks, no monitor.
+# SPDX-License-Identifier: Apache-2.0
+INITRDSTART='none'
+AUTOCHECK=false
+AUTOSCAN=false
+START_DAEMON=false

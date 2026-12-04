@@ -34,7 +34,42 @@ def test_packages_cover_install_sh():
     m = re.search(r"PACKAGES=\((.*?)\)", (REPO / "scripts" / "install.sh").read_text(), re.S)
     have = set((SUB / "00-packages-nr").read_text().split())
     assert set(m[1].split()) <= have
-    assert not have & {"udisks2", "lvm2", "mdadm"}  # would auto-mount/assemble disks
+    assert not have & {"udisks2", "dmraid"}  # would auto-mount / auto-assemble disks
+    assert {"mdadm", "lvm2", "sleuthkit", "libfsapfs-utils"} <= have
+
+
+SCRIPTS = REPO / "scripts"
+
+
+def test_raid_tools_tamed_before_install():
+    """mdadm/lvm2 must find their off switches in place before they are ever installed."""
+    text = (SCRIPTS / "install.sh").read_text()
+    assert text.index("\nno_auto_assembly\n") < text.index("apt-get install")
+    assert text.index("update-initramfs") > text.index("no_auto_assembly")
+    off = re.search(r"UDEV_OFF=\((.*?)\)", text, re.S)[1].split()
+    assert {"64-md-raid-assembly.rules", "69-lvm.rules"} <= set(off)
+    units = re.search(r"UNITS_OFF=\((.*?)\)", text, re.S)[1].split()
+    assert {"mdadm-last-resort@.timer", "mdmonitor.service", "lvm2-monitor.service"} <= set(units)
+    conf = (SCRIPTS / "mdadm.conf").read_text()
+    assert "AUTO -all" in conf and "DEVICE /dev/null" in conf
+    assert "INITRDSTART='none'" in (SCRIPTS / "mdadm-default").read_text()
+
+
+def test_lvm_never_sees_a_real_disk():
+    conf = (SCRIPTS / "lvmlocal.conf").read_text()
+    assert re.search(r"event_activation\s*=\s*0", conf)
+    assert re.search(r"metadata_read_only\s*=\s*1", conf)
+    assert re.search(r"auto_activation_volume_list\s*=\s*\[\]", conf)
+    rules = re.findall(r'"([ar])\|(.*?)\|"', re.search(r"global_filter\s*=\s*\[(.*?)\]", conf)[1])
+
+    def accepted(dev):  # LVM: first matching pattern wins
+        return next((kind == "a" for kind, rx in rules if re.search(rx, dev)), True)
+
+    for dev in ("/dev/sda", "/dev/sdb5", "/dev/nvme0n1p1", "/dev/mmcblk0p2", "/dev/loop3",
+                "/dev/mapper/vg1-volume_1", "/dev/dm-0"):
+        assert not accepted(dev), dev
+    for dev in ("/dev/md127", "/dev/md/diskrescue-1", "/dev/mapper/diskrescue-ovl-2"):
+        assert accepted(dev), dev
 
 
 def test_workflow_matches_config():

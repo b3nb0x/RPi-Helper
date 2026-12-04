@@ -1,17 +1,25 @@
 #!/bin/bash
 # The rescue itself, as root in the transient unit diskrescue-job (started by `helper start`).
-#   job auto|carve <src by-id> <result folder> <retries 0|1|3>
-# auto:  1. ddrescue disk → abbild.img (+ abbild.map: resumable, shows progress)
-#        2. open the image read-only: partitions, else a lost NTFS volume (ntfsscan.py)
-#        3. copy the files → Dateien/; nothing found → photorec → Gefunden/
-# carve: photorec on an existing abbild.img only.
-# The defective disk is only ever read by ddrescue; everything after works on the image.
+#   job auto|carve|deleted <result base> <retries 0|1|3> <src by-id name>...
+# Every source disk gets its own folder <base>/<by-id name> with abbild.img + abbild.map.
+# auto:    1. ddrescue every disk → abbild.img (a fast pass over all disks, then retries)
+#          2. open the images read-only; RAID members (also from images of earlier runs:
+#             one disk at a time is fine) are assembled from overlays, LVM on top read-only
+#          3. mount every volume read-only → Dateien/; a volume that does not mount is
+#             repaired on an overlay → Dateien-repariert/; nothing at all: look for lost
+#             volumes (fsscan.py) the same way, then photorec → Gefunden/
+# carve:   photorec only.  deleted: deleted files with names (sleuthkit) → Gelöscht/.
+# The source disks are only ever read by ddrescue. Everything after works on read-only loops
+# of the images, and every write (repair, md superblock) lands in a throw-away dm-snapshot
+# overlay: abbild.img is never changed either.
 # State for the web page: /run/diskrescue/state.json.
 # SPDX-License-Identifier: Apache-2.0
 set -Eeuo pipefail # -E: the ERR trap also fires inside functions
 export LC_ALL=C
 
-MODE=$1 SRC=$2 OUT=$3 RETRIES=$4
+MODE=$1 BASE=$2 RETRIES=$3
+shift 3
+SRCS=("$@")
 ROOT="" APP=/opt/diskrescue/app
 if [[ $EUID -ne 0 ]]; then # test hooks
 	ROOT=${DISKRESCUE_ROOT:-}
@@ -19,27 +27,41 @@ if [[ $EUID -ne 0 ]]; then # test hooks
 fi
 RUN=$ROOT/run/diskrescue
 MNTS=$RUN/mnt
-IMG=$OUT/abbild.img
-MAP=$OUT/abbild.map
-FILES=0
-LOOPS=()
+WORK=$BASE/.arbeit # overlay files, deleted at the end
+COW_MEMBER=256M COW_REPAIR=4G
+OUT=$BASE/${SRCS[0]} # result folder shown on the page
+FILES=0 MEMBER=0 MAPNOW="" MESSAGE="" N=0 INCOMPLETE=0
+TAG=diskrescue-$$ # unique dm/md names: leftovers of a killed run cannot block this one
+REP_DM="" REP_LOOP="" # the one repair overlay that exists at a time
+LOOPS=() DMS=() MDS=() VGS=()
+VOLS=()  # "device<TAB>result folder<TAB>name<TAB>fstype or -<TAB>hint or -"
+CARVE=() # "device or image<TAB>result folder"
+declare -A RAID_UUID=() RAID_MAP=() RAID_SEL=() # RAID member → array UUID, mapfile, selected?
+
+json() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; } # escape \ and "
 
 state() { # phase [message]; atomic, the web page polls it
 	local tmp
 	mkdir -p "$RUN"
 	tmp=$(mktemp "$RUN/.state.XXXXXX")
-	printf '{"phase":"%s","mode":"%s","out":"%s","message":"%s","files":%d,"time":%d}\n' \
-		"$1" "$MODE" "$OUT" "${2:-}" "$FILES" "$(date +%s)" >"$tmp"
+	printf '{"phase":"%s","mode":"%s","out":"%s","map":"%s","member":%d,"members":%d,"message":"%s","files":%d,"time":%d}\n' \
+		"$1" "$MODE" "$(json "$OUT")" "$(json "$MAPNOW")" "$MEMBER" "${#SRCS[@]}" \
+		"$(json "${2:-$MESSAGE}")" "$FILES" "$(date +%s)" >"$tmp"
 	chmod 0644 "$tmp"
 	mv -f "$tmp" "$RUN/state.json"
 }
 
-cleanup() {
-	local m l
-	for m in "$MNTS"/*/; do
-		if mountpoint -q "$m"; then umount "$m" || umount -l "$m" || true; fi
+cleanup() { # reverse order of setup; never fails the unit
+	local i
+	for i in "$MNTS"/*/; do
+		if mountpoint -q "$i"; then umount "$i" || umount -l "$i" || true; fi
 	done
-	for l in "${LOOPS[@]}"; do losetup -d "$l" || true; done
+	drop_repair # it may sit on an LV or md: first
+	for i in "${VGS[@]}"; do vgchange -an "$i" >/dev/null 2>&1 || true; done
+	for i in "${MDS[@]}"; do mdadm --stop "$i" >/dev/null 2>&1 || true; done
+	for ((i = ${#DMS[@]} - 1; i >= 0; i--)); do dmsetup remove "${DMS[i]}" || true; done
+	for ((i = ${#LOOPS[@]} - 1; i >= 0; i--)); do losetup -d "${LOOPS[i]}" || true; done
+	rm -rf "$WORK"
 }
 
 on_err() { # "systemctl stop" makes ddrescue exit non-zero too: that is "stopped", not "failed"
@@ -54,22 +76,248 @@ trap on_err ERR
 trap 'state stopped; exit 143' TERM
 trap cleanup EXIT
 
-try_mount() { # device dir: read-only, without journal replay
-	local fs
-	fs=$(blkid -p -o value -s TYPE "$1" 2>/dev/null) || return 1 # -p: no stale cache
-	mkdir -p "$2"
+selected() { [[ " ${SRCS[*]} " == *" $1 "* ]]; }
+
+# --- 1. copy the disks -------------------------------------------------------------------
+
+image_all() { # pass 1 skips the hard areas on every disk, so a usable set exists early
+	local pass id dev args
+	for pass in fast retry; do
+		if [[ $pass == retry ]] && ((RETRIES == 0)); then break; fi
+		MEMBER=0
+		for id in "${SRCS[@]}"; do
+			MEMBER=$((MEMBER + 1))
+			dev=/dev/disk/by-id/$id
+			MAPNOW=$BASE/$id/abbild.map
+			mkdir -p "$BASE/$id"
+			if ! blockdev --setro "$dev"; then # unplugged since the start: skip, never write
+				MESSAGE="Platte $MEMBER ist nicht mehr angeschlossen."
+				continue
+			fi
+			state imaging
+			if [[ $pass == fast ]]; then args=(-d -n); else args=(-d "-r$RETRIES"); fi
+			# a disk that dies is skipped: with RAID the others may still be enough
+			ddrescue "${args[@]}" "$dev" "$BASE/$id/abbild.img" "$MAPNOW" >/dev/null ||
+				MESSAGE="Platte $MEMBER konnte nicht vollständig gelesen werden."
+		done
+	done
+	MAPNOW=""
+}
+
+# --- 2. open the images ------------------------------------------------------------------
+
+fstype() { blkid -p -o value -s TYPE "$1" 2>/dev/null || true; } # -p: no stale cache
+
+overlay() { # device cow-size → REPLY = writable dm-snapshot; writes go to a COW file only
+	local cow loop name
+	N=$((N + 1))
+	name=$TAG-ovl-$N
+	mkdir -p "$WORK"
+	cow=$WORK/overlay-$N.cow
+	truncate -s "$2" "$cow" || return 1 # exFAT has no sparse files: this takes real space
+	loop=$(losetup --show -f "$cow") || return 1
+	LOOPS+=("$loop")
+	dmsetup create "$name" --table "0 $(blockdev --getsz "$1") snapshot $1 $loop N 8" || return 1
+	DMS+=("$name")
+	REPLY=/dev/mapper/$name
+}
+
+drop_repair() { # free the repair overlay and its COW space as soon as a volume is done
+	[[ -n $REP_DM ]] || return 0
+	dmsetup remove "$REP_DM" || true
+	losetup -d "$REP_LOOP" || true
+	rm -f "$WORK/overlay-${REP_DM##*-}.cow"
+	REP_DM="" REP_LOOP=""
+}
+
+open_image() { # image selected(0|1): read-only loop; sort its partitions into VOLS/RAID
+	local img=$1 sel=$2 id loop parts p n=0 fs raid=0
+	id=${img%/abbild.img}
+	id=${id##*/}
+	loop=$(losetup -r -P --show -f "$img")
+	LOOPS+=("$loop")
+	udevadm settle || true
+	mapfile -t parts < <(lsblk -lnpo NAME,TYPE "$loop" | awk '$2 == "part" { print $1 }')
+	((${#parts[@]})) || parts=("$loop") # no partition table: a whole-disk filesystem?
+	for p in "${parts[@]}"; do
+		n=$((n + 1))
+		fs=$(fstype "$p")
+		case $fs in
+		linux_raid_member)
+			raid=1
+			RAID_UUID[$p]=$(blkid -p -o value -s UUID "$p" 2>/dev/null || true)
+			RAID_MAP[$p]=${img%.img}.map
+			RAID_SEL[$p]=$sel ;;
+		isw_raid_member | ddf_raid_member)
+			raid=1
+			MESSAGE="Onboard-RAID (Intel/DDF) setzt die Box nicht zusammen. Die Kopien bleiben erhalten." ;;
+		*)
+			if ((sel)); then
+				VOLS+=("$p"$'\t'"$BASE/$id"$'\t'"Partition-$n"$'\t'"${fs:--}"$'\t'-)
+			fi ;;
+		esac
+	done
+	if ((sel && !raid)); then CARVE+=("$img"$'\t'"$BASE/$id"); fi
+	if ((!sel && !raid)); then # not needed after all
+		losetup -d "$loop" || true
+		unset 'LOOPS[-1]'
+	fi
+}
+
+open_images() {
+	local id img
+	for id in "${SRCS[@]}"; do
+		if [[ -f $BASE/$id/abbild.img ]]; then open_image "$BASE/$id/abbild.img" 1; fi
+	done
+	((${#RAID_UUID[@]})) || return 0
+	# members imaged in earlier runs (one disk at a time): only now look at other images
+	for img in "$BASE"/*/abbild.img; do
+		id=${img%/abbild.img}
+		if [[ -f $img ]] && ! selected "${id##*/}"; then open_image "$img" 0; fi
+	done
+	assemble
+}
+
+assemble() { # every array with a member on a selected disk; built from overlays only
+	local p uuid ex level disks name out keep md g=0 vg lv devs raid_out=""
+	local -A wanted=()
+	local -a pvs=() members ovls
+	for p in "${!RAID_UUID[@]}"; do
+		if [[ ${RAID_SEL[$p]} == 1 && -n ${RAID_UUID[$p]} ]]; then wanted[${RAID_UUID[$p]}]=1; fi
+	done
+	for uuid in "${!wanted[@]}"; do
+		g=$((g + 1))
+		members=()
+		for p in "${!RAID_UUID[@]}"; do
+			# member uuid: the same disk imaged under two names must count once
+			if [[ ${RAID_UUID[$p]} == "$uuid" ]]; then
+				members+=("$p=${RAID_MAP[$p]}=$(mdadm --examine --export "$p" | sed -n 's/^MD_DEV_UUID=//p')")
+			fi
+		done
+		ex=$(mdadm --examine --export "${members[0]%%=*}")
+		level=$(sed -n 's/^MD_LEVEL=//p' <<<"$ex")
+		disks=$(sed -n 's/^MD_DEVICES=//p' <<<"$ex")
+		name=$(sed -n 's/^MD_NAME=//p' <<<"$ex" | tr -c 'A-Za-z0-9._\n-' '-')
+		out=$BASE/Verbund-${name:-$g}
+		OUT=$out
+		state assembling
+		if ! keep=$(python3 -I "$APP/rescue/mdscan.py" "$level" "$disks" "${members[@]}" \
+			2>"$RUN/mdscan.err"); then
+			MESSAGE="$(head -n1 "$RUN/mdscan.err") Bitte die übrigen Platten anschließen und als defekt dazu wählen."
+			INCOMPLETE=1
+			continue
+		fi
+		ovls=()
+		while read -r p; do
+			if ! overlay "$p" "$COW_MEMBER"; then
+				MESSAGE="Der RAID-Verbund konnte nicht geöffnet werden."
+				continue 2
+			fi
+			ovls+=("$REPLY")
+		done <<<"$keep"
+		md=/dev/md/$TAG-$g
+		# --force writes only into the overlays: event counts of a crashed array differ
+		if ! mdadm --assemble --readonly --run "$md" "${ovls[@]}" >/dev/null 2>&1; then
+			mdadm --stop "$md" >/dev/null 2>&1 || true
+			if ! mdadm --assemble --readonly --run --force "$md" "${ovls[@]}" >/dev/null 2>&1; then
+				MESSAGE="Der RAID-Verbund konnte nicht zusammengesetzt werden."
+				continue
+			fi
+		fi
+		MDS+=("$md")
+		if ((${#ovls[@]} < disks)); then
+			MESSAGE="Im RAID-Verbund fehlt eine Platte. Er wurde trotzdem zusammengesetzt."
+		fi
+		if [[ $(fstype "$md") == LVM2_member ]]; then
+			pvs+=("$md")
+			raid_out=$out
+		else
+			VOLS+=("$md"$'\t'"$out"$'\t'"Teil-$g"$'\t'-$'\t'-)
+			CARVE+=("$md"$'\t'"$out")
+		fi
+	done
+	((${#pvs[@]})) || return 0
+	# Synology SHR and others: LVM on md, activated read-only and only from these devices
+	devs=$(IFS=,; echo "${pvs[*]}")
+	for vg in $(vgs --devices "$devs" --noheadings -o vg_name 2>/dev/null); do
+		[[ $vg =~ ^[A-Za-z0-9+_.-]+$ ]] || continue # it goes into a --config string
+		vgchange -ay --devices "$devs" \
+			--config "activation { read_only_volume_list = [ \"$vg\" ] }" -- "$vg" >/dev/null || continue
+		VGS+=("$vg")
+		for lv in $(lvs --devices "$devs" --noheadings -o lv_path -- "$vg" 2>/dev/null); do
+			VOLS+=("$lv"$'\t'"$raid_out"$'\t'"${lv##*/}"$'\t'-$'\t'-)
+			CARVE+=("$lv"$'\t'"$raid_out")
+		done
+	done
+}
+
+# --- 3. read the volumes -----------------------------------------------------------------
+
+try_mount() { # device dir fstype hint: read-only, without journal replay
+	local dev=$1 dir=$2 fs=$3 hint=$4
+	[[ $fs != - ]] || fs=$(fstype "$dev")
+	mkdir -p "$dir"
 	case $fs in
 	ntfs) # ntfs-3g first: a corrupt MFT crashes a user-space process, not the kernel
-		ntfs-3g -o ro,nosuid,nodev,noexec "$1" "$2" 2>/dev/null ||
-			mount -t ntfs3 -o ro,nosuid,nodev,noexec "$1" "$2" ;;
-	ext2 | ext3 | ext4) mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$1" "$2" ;;
-	vfat | exfat | hfsplus | iso9660 | udf) mount -t "$fs" -o ro,nosuid,nodev,noexec "$1" "$2" ;;
+		ntfs-3g -o ro,nosuid,nodev,noexec "$dev" "$dir" 2>/dev/null ||
+			mount -t ntfs3 -o ro,nosuid,nodev,noexec "$dev" "$dir" ;;
+	ext2 | ext3 | ext4)
+		if [[ $hint == sb=* ]]; then
+			hint=${hint#sb=}
+			mount -t ext4 -o "ro,noload,nosuid,nodev,noexec,sb=${hint%:*}" "$dev" "$dir"
+		else
+			mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$dev" "$dir"
+		fi ;;
+	apfs) fsapfsmount "$dev" "$dir" >/dev/null 2>&1 ;; # FUSE, read-only, every volume
+	btrfs) # Synology: older tree roots too, no log replay
+		mount -t btrfs -o ro,nosuid,nodev,noexec,rescue=usebackuproot:nologreplay "$dev" "$dir" ||
+			mount -t btrfs -o ro,nosuid,nodev,noexec "$dev" "$dir" ;;
+	xfs) mount -t xfs -o ro,norecovery,nosuid,nodev,noexec "$dev" "$dir" ;;
+	vfat | exfat | hfsplus | iso9660 | udf) mount -t "$fs" -o ro,nosuid,nodev,noexec "$dev" "$dir" ;;
+	crypto_LUKS | BitLocker)
+		MESSAGE="Ein Teil der Platte ist verschlüsselt. Ohne Passwort kann die Box ihn nicht öffnen."
+		return 1 ;;
 	*) return 1 ;;
 	esac
 }
 
-copy_from() { # mounted dir, number → Dateien/Partition-N; rsync goes on past read errors
-	local dest="$OUT/Dateien/Partition-$2" rc=0
+repair() { # device dir fstype hint: fix the filesystem index on an overlay, mount that
+	local dev=$1 dir=$2 fs=$3 hint=$4 ovl sb bs
+	[[ $fs != - ]] || fs=$(fstype "$dev")
+	case $fs in ntfs | ext2 | ext3 | ext4 | hfsplus) ;; *) return 1 ;; esac
+	state repairing
+	overlay "$dev" "$COW_REPAIR" || return 1
+	ovl=$REPLY
+	REP_DM=${DMS[-1]} REP_LOOP=${LOOPS[-1]}
+	unset 'DMS[-1]' 'LOOPS[-1]' # freed by drop_repair, before LVM/md in cleanup
+	mkdir -p "$dir"
+	case $fs in
+	ntfs) # backup boot sector → sector 0, then $MFT from $MFTMirr
+		if [[ $hint == backup=* ]]; then
+			dd if="$ovl" of="$ovl" bs=512 skip=$((${hint#backup=} / 512)) count=1 conv=notrunc status=none
+		fi
+		ntfsfix -d "$ovl" >/dev/null 2>&1 || true
+		ntfs-3g -o ro,nosuid,nodev,noexec "$ovl" "$dir" 2>/dev/null ;;
+	hfsplus) # alternate volume header → its place 1024 bytes in, then the catalog
+		if [[ $hint == alt=* ]]; then
+			dd if="$ovl" of="$ovl" bs=512 skip=$((${hint#alt=} / 512)) seek=2 count=1 conv=notrunc status=none
+		fi
+		fsck.hfsplus -fy "$ovl" >/dev/null 2>&1 || true
+		mount -t hfsplus -o ro,nosuid,nodev,noexec "$ovl" "$dir" ;;
+	*) # ext: e2fsck, with the backup superblock if the primary is gone
+		if [[ $hint == sb=* ]]; then
+			sb=${hint#sb=}
+			bs=${sb#*:}
+			e2fsck -fy -b $((${sb%:*} * 1024 / bs)) -B "$bs" "$ovl" >/dev/null 2>&1 || true
+		else
+			e2fsck -fy "$ovl" >/dev/null 2>&1 || true
+		fi
+		mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$ovl" "$dir" ;;
+	esac
+}
+
+copy_from() { # mounted dir, destination; rsync goes on past read errors
+	local dest=$2 rc=0
 	mkdir -p "$dest"
 	state copying
 	rsync -rt --ignore-errors "$1/" "$dest/" || rc=$?
@@ -81,53 +329,87 @@ copy_from() { # mounted dir, number → Dateien/Partition-N; rsync goes on past 
 	FILES=$((FILES + $(find "$dest" -type f | wc -l)))
 }
 
-open_image() {
-	local loop n=0 parts p start size
-	loop=$(losetup -r -P --show -f "$IMG")
-	LOOPS+=("$loop")
-	udevadm settle || true
-	mapfile -t parts < <(lsblk -lnpo NAME,TYPE "$loop" | awk '$2 == "part" { print $1 }')
-	((${#parts[@]})) || parts=("$loop") # no partition table: maybe a whole-disk filesystem
-	for p in "${parts[@]}"; do
-		n=$((n + 1))
-		if try_mount "$p" "$MNTS/$n"; then copy_from "$MNTS/$n" "$n"; fi
+read_volumes() { # VOLS → Dateien/ (repaired: Dateien-repariert/); a backup= line only if needed
+	local v dev out name fs hint dir ok=0
+	for v in "${VOLS[@]}"; do
+		IFS=$'\t' read -r dev out name fs hint <<<"$v"
+		if [[ $hint == backup=* || $hint == alt=* ]] && ((ok)); then continue; fi
+		ok=0
+		N=$((N + 1))
+		dir=$MNTS/$N
+		state mounting
+		if try_mount "$dev" "$dir" "$fs" "$hint"; then
+			copy_from "$dir" "$out/Dateien/$name"
+			ok=1
+		elif repair "$dev" "$dir" "$fs" "$hint"; then
+			copy_from "$dir" "$out/Dateien-repariert/$name"
+			ok=1
+		fi
+		if mountpoint -q "$dir"; then umount "$dir" || umount -l "$dir" || true; fi
+		drop_repair
 	done
-	((FILES == 0)) || return 0
-	# Partition table gone (the classic case): look for NTFS boot sectors in the image
+}
+
+find_lost() { # partition table gone (the classic case): look for headers in the images
+	local c img out start size fs hint p n=0
+	VOLS=()
 	state scanning
-	while read -r start size; do
-		p=$(losetup -r --show -f -o "$start" --sizelimit "$size" "$IMG")
-		LOOPS+=("$p")
-		n=$((n + 1))
-		if try_mount "$p" "$MNTS/$n"; then copy_from "$MNTS/$n" "$n"; fi
-	done < <(python3 -I "$APP/rescue/ntfsscan.py" "$IMG")
+	for c in "${CARVE[@]}"; do
+		IFS=$'\t' read -r img out <<<"$c"
+		[[ -f $img ]] || continue # assembled RAIDs: nothing lost to look for
+		while read -r start size fs hint; do
+			p=$(losetup -r --show -f -o "$start" --sizelimit "$size" "$img")
+			LOOPS+=("$p")
+			n=$((n + 1))
+			VOLS+=("$p"$'\t'"$out"$'\t'"Gefunden-$n"$'\t'"$fs"$'\t'"$hint")
+		done < <(python3 -I "$APP/rescue/fsscan.py" "$img")
+	done
 }
 
-carve() {
-	mkdir -p "$OUT/Gefunden"
-	# shortcut: photorec restarts from scratch (its /cmd resume is unreliable)
-	(cd "$OUT/Gefunden" && TERM=dumb photorec /log /d "$OUT/Gefunden/datei" /cmd "$IMG" \
-		partition_none,options,keep_corrupted_file_no,fileopt,everything,enable,wholespace,search) \
-		>/dev/null
-	FILES=$(find "$OUT/Gefunden" -type f ! -name 'photorec.*' ! -name report.xml | wc -l)
+carve() { # photorec over every image / assembled RAID → Gefunden/
+	local c dev out
+	state carving
+	for c in "${CARVE[@]}"; do
+		IFS=$'\t' read -r dev out <<<"$c"
+		mkdir -p "$out/Gefunden"
+		# shortcut: photorec restarts from scratch (its /cmd resume is unreliable)
+		(cd "$out/Gefunden" && TERM=dumb photorec /log /d "$out/Gefunden/datei" /cmd "$dev" \
+			partition_none,options,keep_corrupted_file_no,fileopt,everything,enable,wholespace,search) \
+			>/dev/null || true
+		FILES=$((FILES + $(find "$out/Gefunden" -type f ! -name 'photorec.*' ! -name report.xml | wc -l)))
+	done
 }
 
-mkdir -p "$OUT" "$MNTS"
+undelete() { # deleted files with their names (NTFS, FAT, exFAT, ext, HFS+) → Gelöscht/
+	local v dev out name fs hint dest
+	state undeleting
+	for v in "${VOLS[@]}"; do
+		IFS=$'\t' read -r dev out name fs hint <<<"$v"
+		[[ $hint == - ]] || continue # only volumes with an intact index list deleted entries
+		dest=$out/Gelöscht/$name
+		mkdir -p "$dest"
+		tsk_recover "$dev" "$dest" >/dev/null 2>&1 || true # only reads; unknown fs: nothing
+		FILES=$((FILES + $(find "$dest" -type f | wc -l)))
+		rmdir "$dest" 2>/dev/null || true
+	done
+}
+
+mkdir -p "$BASE" "$MNTS"
 state preparing
-if [[ $MODE == auto ]]; then
-	blockdev --setro "$SRC"
-	state imaging
-	ddrescue -d -n "$SRC" "$IMG" "$MAP" >/dev/null # fast pass: skip the hard areas
-	if ((RETRIES > 0)); then
-		ddrescue -d -r"$RETRIES" "$SRC" "$IMG" "$MAP" >/dev/null # then trim, scrape, retry
+if [[ $MODE == auto ]]; then image_all; fi
+state mounting
+open_images
+case $MODE in
+auto)
+	read_volumes
+	if ((FILES == 0)); then
+		find_lost
+		read_volumes
 	fi
-	state mounting
-	open_image
-	if ((FILES > 0)); then
-		state "done"
-		exit 0
-	fi
-fi
-state carving
-carve
-state "done"
+	if ((FILES == 0 && INCOMPLETE == 0)); then carve; fi ;;
+carve) carve ;;
+deleted)
+	((${#VOLS[@]})) || find_lost
+	undelete ;;
+esac
+if ((INCOMPLETE && FILES == 0)); then state incomplete; else state "done"; fi

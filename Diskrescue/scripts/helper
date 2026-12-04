@@ -3,9 +3,11 @@
 # only this file, so every argument is checked here (this is the trust boundary).
 #   helper smart  <by-id>                      SMART data as JSON (smartctl -j)
 #   helper format <by-id> <size in bytes>      wipe, one GPT partition, exFAT "DISKRESCUE"
-#   helper start  auto|carve <src by-id> <dst by-id> 0|1|3
+#   helper start  auto|carve|deleted <dst by-id> 0|1|3 <src by-id>...   (1-8 sources)
 #   helper stop | eject | poweroff
 # Disks are only accepted as /dev/disk/by-id names: sdX can change on replug.
+# Every disk ever started as a source is remembered (root-only file): format refuses it,
+# also when the web page is tricked into naming it as the target.
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 export LC_ALL=C
@@ -19,8 +21,12 @@ else
 	PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 fi
 MNT=$ROOT/media/diskrescue-ziel
+SOURCES=$ROOT/var/lib/diskrescue-root/sources
 UNIT=diskrescue-job
 GIB=1073741824
+MAXSRC=8
+# never formatted: RAID/LVM members and Apple disks are almost certainly someone's data
+KEEP_FS=" linux_raid_member isw_raid_member ddf_raid_member LVM2_member apfs hfsplus hfs btrfs xfs zfs_member bcache crypto_LUKS BitLocker "
 
 die() { echo "helper: $2" >&2; exit "$1"; }
 job_active() { systemctl is-active --quiet "$UNIT"; }
@@ -35,6 +41,23 @@ resolve() { # by-id name → whole-disk node; never the SD card the box runs fro
 	boot=$(boot_disk) && [[ -n $boot ]] || die 70 "Startlaufwerk der Box nicht erkannt."
 	[[ ${dev##*/} != "$boot" ]] || die 64 "Die Speicherkarte der Box ist gesperrt."
 	printf '%s\n' "$dev"
+}
+
+ids_of() { # every by-id name of a whole disk (usb- and ata- may both exist)
+	local l
+	for l in "$ROOT"/dev/disk/by-id/*; do
+		[[ $l =~ -part[0-9]+$ ]] && continue
+		[[ $(readlink -f -- "$l") == "$1" ]] && printf '%s\n' "${l##*/}"
+	done
+	return 0
+}
+
+in_use() { # md, dm or anything else holds the disk or one of its partitions
+	local n
+	for n in "${1##*/}" $(parts_of "$1" | sed 's|.*/||'); do
+		[[ -z $(ls -A "$ROOT/sys/class/block/$n/holders" 2>/dev/null) ]] || return 0
+	done
+	return 1
 }
 
 parts_of() { lsblk -lnpo NAME,TYPE "$1" | awk '$2 == "part" { print $1 }'; }
@@ -76,13 +99,26 @@ cmd_smart() {
 }
 
 cmd_format() {
-	local dev part
+	local dev part p fs rc
 	dev=$(resolve "$1")
 	[[ $2 =~ ^[0-9]+$ && $(blockdev --getsize64 "$dev") == "$2" ]] ||
 		die 65 "Die Platte hat sich geändert. Bitte die Seite neu laden."
 	job_active && die 75 "Eine Rettung läuft gerade."
+	# no pipe: with pipefail, grep -q quitting early would SIGPIPE ids_of and hide the match
+	if [[ -f $SOURCES ]] && grep -qxFf "$SOURCES" < <(ids_of "$dev"); then
+		die 65 "Diese Platte war schon einmal als defekt gewählt. Sie wird zum Schutz nie formatiert."
+	fi
+	for p in "$dev" $(parts_of "$dev"); do
+		rc=0
+		fs=$(blkid -p -o value -s TYPE "$p" 2>/dev/null) || rc=$?
+		# 8: several signatures at once (e.g. an old RAID header under a filesystem)
+		((rc != 8)) || die 65 "Auf dieser Platte liegen mehrere Kennungen. Zum Schutz wird sie nicht formatiert."
+		[[ -z $fs || $KEEP_FS != *" $fs "* ]] ||
+			die 65 "Auf dieser Platte liegen RAID-, LVM- oder Apple-Daten. Zum Schutz wird sie nicht formatiert."
+	done
 	if mountpoint -q "$MNT"; then umount "$MNT"; fi
 	mounted "$dev" && die 65 "Die Platte wird gerade benutzt."
+	in_use "$dev" && die 65 "Die Platte wird vom System benutzt."
 	set_all --setrw "$dev"
 	wipefs -aq "$dev"
 	# GPT, one partition, type "Microsoft basic data": Windows and macOS read exFAT on it
@@ -96,27 +132,60 @@ cmd_format() {
 }
 
 cmd_start() {
-	local mode=$1 src dst out size have=0 avail
-	[[ $mode == auto || $mode == carve ]] || die 64 "Ungültiger Modus."
-	[[ $4 =~ ^[013]$ ]] || die 64 "Ungültige Einstellung."
-	src=$(resolve "$2")
-	dst=$(resolve "$3")
-	[[ $src != "$dst" ]] || die 64 "Defekte Platte und Zielplatte sind dieselbe Platte."
+	local mode=$1 dst id src base size need=0 have avail
+	local -a srcs=() ids=()
+	local -A seen=()
+	shift
+	[[ $mode == auto || $mode == carve || $mode == deleted ]] || die 64 "Ungültiger Modus."
+	[[ $2 =~ ^[013]$ ]] || die 64 "Ungültige Einstellung."
+	dst=$(resolve "$1")
+	local retries=$2
+	shift 2
+	(($# >= 1 && $# <= MAXSRC)) || die 64 "Bitte 1 bis $MAXSRC defekte Platten wählen."
+	for id in "$@"; do
+		src=$(resolve "$id")
+		[[ $src != "$dst" ]] || die 64 "Defekte Platte und Zielplatte sind dieselbe Platte."
+		[[ -z ${seen[$src]:-} ]] || die 64 "Eine Platte ist doppelt gewählt."
+		seen[$src]=1
+		srcs+=("$src")
+		ids+=("${id##*/}")
+	done
 	job_active && die 75 "Eine Rettung läuft schon."
-	set_all --setro "$src" # the defective disk is never written, whatever comes next
-	mounted "$src" && die 65 "Die defekte Platte ist eingehängt."
-	mount_target "$dst"
-	out=$MNT/Diskrescue/${2##*/} # same disk → same folder, so a restart resumes
-	mkdir -p "$out"
-	if [[ $mode == carve ]]; then
-		[[ -f $out/abbild.img ]] || die 65 "Zuerst muss die Platte kopiert werden."
-	else
-		size=$(blockdev --getsize64 "$src")
-		[[ -f $out/abbild.img ]] && have=$(stat -c %s "$out/abbild.img")
-		avail=$(df -B1 --output=avail "$MNT" | tail -n1 | tr -d ' ')
-		((avail + have >= size + GIB)) || die 65 "Zu wenig freier Platz auf der Zielplatte."
+	for src in "${srcs[@]}"; do # the defective disks are never written, whatever comes next
+		set_all --setro "$src"
+		mounted "$src" && die 65 "Eine defekte Platte ist eingehängt."
+		in_use "$src" && die 65 "Eine defekte Platte wird vom System benutzt."
+	done
+	# a disk once rescued is never mounted writable as a target (review finding)
+	if [[ -f $SOURCES ]] && grep -qxFf "$SOURCES" < <(ids_of "$dst"); then
+		die 65 "Die Zielplatte war schon einmal als defekt gewählt. Bitte eine andere Zielplatte nehmen."
 	fi
-	systemd-run --unit="$UNIT" --collect --quiet "$JOB" "$mode" "$2" "$out" "$4"
+	# remember them before anything else happens: format refuses these from now on
+	mkdir -p "${SOURCES%/*}"
+	chmod 0700 "${SOURCES%/*}"
+	for src in "${srcs[@]}"; do ids_of "$src"; done >>"$SOURCES"
+	mount_target "$dst"
+	base=$MNT/Diskrescue # one folder per disk (by-id name): a restart resumes
+	mkdir -p "$base"
+	# root writes below here: a symlink planted on an NTFS/ext4 target must not lead elsewhere
+	[[ $(realpath -- "$base") == "$base" && -z $(find "$base" -maxdepth 3 -type l -print -quit) ]] ||
+		die 65 "Auf der Zielplatte liegen Verknüpfungen im Ordner Diskrescue. Bitte entfernen."
+	for id in "${ids[@]}"; do
+		if [[ $mode != auto ]]; then
+			[[ -f $base/$id/abbild.img ]] || die 65 "Zuerst muss die Platte kopiert werden."
+			continue
+		fi
+		size=$(blockdev --getsize64 "$(resolve "/dev/disk/by-id/$id")")
+		have=0
+		[[ -f $base/$id/abbild.img ]] && have=$(stat -c %s "$base/$id/abbild.img")
+		need=$((need + size - have + GIB))
+	done
+	avail=$(df -B1 --output=avail "$MNT" | tail -n1 | tr -d ' ')
+	((avail >= need + 4 * GIB)) || die 65 "Zu wenig freier Platz auf der Zielplatte."
+	# sandbox: crafted disk content (filesystems, md metadata, names) cannot reach the system
+	systemd-run --unit="$UNIT" --collect --quiet -p ProtectSystem=strict \
+		-p ReadWritePaths="$MNT /run" -p ProtectHome=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
+		"$JOB" "$mode" "$base" "$retries" "${ids[@]}"
 }
 
 cmd_eject() {
@@ -132,10 +201,15 @@ cmd_eject() {
 
 action=${1:-}
 shift || true
+if [[ $action == start || $action == format ]]; then # one at a time: no race on job_active
+	mkdir -p "$ROOT/run/diskrescue"
+	exec 9>"$ROOT/run/diskrescue/helper.lock"
+	flock -n 9 || die 75 "Die Box ist gerade beschäftigt. Bitte gleich noch einmal."
+fi
 case $action in
 smart) (($# == 1)) || die 64 "usage"; cmd_smart "$@" ;;
 format) (($# == 2)) || die 64 "usage"; cmd_format "$@" ;;
-start) (($# == 4)) || die 64 "usage"; cmd_start "$@" ;;
+start) (($# >= 4)) || die 64 "usage"; cmd_start "$@" ;;
 stop) systemctl stop "$UNIT" 2>/dev/null || true ;;
 eject) cmd_eject ;;
 poweroff)
