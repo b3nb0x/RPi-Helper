@@ -5,6 +5,19 @@ dem Sie bei Bankdingen vertrauen. Lesen Sie die Anleitung am besten gemeinsam.
 
 Die Einrichtung dauert etwa 20 Minuten. Machen Sie sie in einem Zug.
 
+## Welches Gerät?
+
+| Gerät | Eignung |
+|---|---|
+| Raspberry Pi 5 (auch 500, CM5) | Empfohlen. Voller Schutz der Zugangsdaten. |
+| Raspberry Pi 4 (auch 400, CM4) | Gut geeignet. Voller Schutz der Zugangsdaten. |
+| Raspberry Pi 3B+ | Läuft, aber mit schwächerem Schutz: Der Chip hat keinen OTP-Schlüsselspeicher, die Box legt den Schlüssel als Datei auf die Karte. Die Karte allein ist dann **nicht** wertlos, siehe [sicherheit.md](sicherheit.md#ersatzschlüssel-nur-auf-geräten-ohne-otp-schlüssel). Als Testgerät ideal, weil nichts unwiderruflich in den Chip geschrieben wird. |
+| Raspberry Pi Zero 2 W | Ungetestet, nur 512 MB Arbeitsspeicher, das wird eng. Gleicher schwächerer Schutz wie beim Pi 3B+. |
+| Raspberry Pi Zero W, Zero, Pi 1, Pi 2 | **Nicht unterstützt.** Der Prozessor ist ARMv6 oder 32 Bit; das Abbild ist 64 Bit. |
+
+Auf Pi 4 und Pi 5 schreibt der erste Start einen Schlüssel unwiderruflich in den Chip
+(OTP). Nehmen Sie für Versuche ein eigenes Gerät.
+
 ## Bevor Sie anfangen
 
 Legen Sie bereit:
@@ -110,6 +123,9 @@ Auf der Seite gibt es den Link „Mehr Erklärungen anzeigen“.
 1. Die Box fragt die Bank, welche TAN-Verfahren Sie nutzen können. Wählen Sie das Verfahren,
    das Sie auch sonst beim Onlinebanking nutzen. chipTAN ist vorausgewählt, wenn es angeboten wird.
 2. Tippen Sie auf „Freigabe starten“.
+   Hat Ihre Bank mehrere TAN-Medien (Geräte oder Apps) für Sie eingerichtet, fragt die Box
+   danach: „Welches TAN-Medium?“ Wählen Sie das Gerät, das Sie benutzen, und tippen Sie noch
+   einmal auf „Freigabe starten“. Ist nur eines eingerichtet, nimmt die Box es selbst.
 3. Je nach Verfahren geht es so weiter:
 
 **chipTAN (TAN-Generator mit Bankkarte)**

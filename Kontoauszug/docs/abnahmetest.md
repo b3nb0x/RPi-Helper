@@ -1,10 +1,12 @@
-# Abnahmetest auf einem echten Raspberry Pi 5
+# Abnahmetest auf einem echten Raspberry Pi
 
 Diese Liste ist für den ersten echten Durchlauf. Haken Sie jeden Punkt ab. Klappt etwas nicht,
 notieren Sie die Meldung und den Zeitpunkt.
 
-**Wichtig: Nehmen Sie einen eigenen Test-Pi 5.** Der erste Start schreibt den OTP-Schlüssel
-fest in den Chip. Das lässt sich nicht rückgängig machen.
+**Wichtig: Nehmen Sie ein eigenes Testgerät.** Auf Pi 4 und Pi 5 schreibt der erste Start den
+OTP-Schlüssel fest in den Chip. Das lässt sich nicht rückgängig machen. Ein Pi 3B+ ist als
+erstes Testgerät ideal: Er hat keinen OTP-Speicher, es wird nichts eingebrannt (die
+Schlüsselprüfungen unten gelten dort nicht, die Box arbeitet mit Schlüsseldatei und Warnung).
 
 **Konsole:** HDMI und Tastatur helfen nicht, das Passwort des Benutzers `auszugsbox` ist
 gesperrt. Legen Sie vor dem ersten Start auf der Testkarte einen SSH-Schlüssel ab
@@ -12,7 +14,7 @@ gesperrt. Legen Sie vor dem ersten Start auf der Testkarte einen SSH-Schlüssel 
 SSH schalten Sie erst nach der Einrichtung im Bereich „Für Vertrauenspersonen“ ein (Schritt 11).
 Die Prüfungen „auf der Konsole“ aus Schritt 4 machen Sie deshalb nach Schritt 11.
 
-Sie brauchen: Test-Pi 5 mit Netzteil, microSD-Karte, iPhone und Android-Handy, LAN-Kabel,
+Sie brauchen: Test-Pi mit Netzteil, microSD-Karte, iPhone und Android-Handy, LAN-Kabel,
 Drucker, echten Onlinebanking-Zugang mit chipTAN (Flackergrafik) oder pushTAN, einen Taster an
 GPIO 17, eine Uhr.
 

@@ -37,6 +37,15 @@ def list_tan_mechanisms(client):
     return [(m.security_function, m.name) for m in client.get_tan_mechanisms().values()]
 
 
+def list_tan_media(client):
+    """Names of the TAN media (phones, generators) to choose from; [] if the bank asks for none.
+    Needs the chosen mechanism and the bank parameter data."""
+    if not client.is_tan_media_required():
+        return []
+    _, media = client.get_tan_media() or (None, [])
+    return [m.tan_medium_name for m in media if m.tan_medium_name]
+
+
 def supports_statements(client):
     """Needs the bank parameter data, i.e. call after a successful login."""
     try:

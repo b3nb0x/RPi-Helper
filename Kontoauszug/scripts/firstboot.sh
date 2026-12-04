@@ -14,7 +14,8 @@ RUN_DIR=/run/auszugsdruck # root-owned tmpfs: never on the SD card
 
 ensure_otp_key() {
 	command -v rpi-otp-private-key >/dev/null || return 0
-	grep -qa "Raspberry Pi 5" /proc/device-tree/model 2>/dev/null || return 0
+	# same rule as common/secrets.py: only BCM2711 (Pi 4/400/CM4) and BCM2712 (Pi 5/500/CM5)
+	grep -qaE "brcm,bcm271[12]" /proc/device-tree/compatible 2>/dev/null || return 0
 	rpi-otp-private-key -c >/dev/null 2>&1 && return 0 # exit 0 = key already set
 	# Secrets made with the fallback key file would become unreadable once OTP is set.
 	[[ -e $STATE/secrets.bin ]] && return 0
@@ -23,7 +24,7 @@ ensure_otp_key() {
 	# Without -f the tool refuses to overwrite a non-zero key, so a failed read above
 	# cannot clobber an existing key. The key is briefly on argv; nothing else runs yet.
 	rpi-otp-private-key -y -w "$(od -An -v -tx1 -N32 /dev/urandom | tr -d ' \n')" >/dev/null ||
-		echo "firstboot: could not program the OTP key, secrets fall back to a key file" >&2
+		echo "firstboot: could not program the OTP key, the box cannot store credentials (update the firmware)" >&2
 }
 
 # The service user cannot read the OTP (/dev/vcio is root-only on Pi OS), so root hands it

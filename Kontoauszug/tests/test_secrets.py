@@ -6,8 +6,8 @@ KEY = "ab" * 32
 
 
 @pytest.fixture(autouse=True)
-def not_pi5(tmp_path, monkeypatch):
-    monkeypatch.setattr(secrets, "MODEL_FILE", tmp_path / "no-model")
+def no_otp_board(tmp_path, monkeypatch):
+    monkeypatch.setattr(secrets, "COMPATIBLE_FILE", tmp_path / "no-compatible")
 
 
 def set_device_key(text=KEY + "\n"):
@@ -15,10 +15,15 @@ def set_device_key(text=KEY + "\n"):
     paths.DEVICE_KEY.write_text(text)
 
 
-def pi5(monkeypatch, tmp_path, model=b"Raspberry Pi 5 Model B Rev 1.0\x00"):
-    f = tmp_path / "model"
-    f.write_bytes(model)
-    monkeypatch.setattr(secrets, "MODEL_FILE", f)
+def board(monkeypatch, tmp_path, compatible):
+    f = tmp_path / "compatible"
+    f.write_bytes(compatible)
+    monkeypatch.setattr(secrets, "COMPATIBLE_FILE", f)
+
+
+PI5 = b"raspberrypi,5-model-b\x00brcm,bcm2712\x00"
+PI4 = b"raspberrypi,4-model-b\x00brcm,bcm2711\x00"
+PI3 = b"raspberrypi,3-model-b-plus\x00brcm,bcm2837\x00"
 
 
 def test_roundtrip_with_device_key():
@@ -97,24 +102,27 @@ def test_concurrent_key_creation_keeps_first_key():
     assert secrets.load() == {"pin": "1"}
 
 
-def test_pi5_without_device_key_refuses_even_with_key_file(monkeypatch, tmp_path):
-    secrets.save({"pin": "1"})  # not a Pi 5: creates secret.key
-    pi5(monkeypatch, tmp_path)
+@pytest.mark.parametrize("compatible", [PI5, PI4])
+def test_otp_board_without_device_key_refuses_even_with_key_file(monkeypatch, tmp_path, compatible):
+    secrets.save({"pin": "1"})  # no OTP board yet: creates secret.key
+    board(monkeypatch, tmp_path, compatible)
     with pytest.raises(secrets.SecretsError, match="Geräteschlüssel nicht lesbar"):
         secrets.load()
     with pytest.raises(secrets.SecretsError, match="Geräteschlüssel nicht lesbar"):
         secrets.save({"pin": "2"})
 
 
-def test_pi5_with_device_key_works(monkeypatch, tmp_path):
-    pi5(monkeypatch, tmp_path)
+@pytest.mark.parametrize("compatible", [PI5, PI4])
+def test_otp_board_with_device_key_works(monkeypatch, tmp_path, compatible):
+    board(monkeypatch, tmp_path, compatible)
     set_device_key()
     secrets.save({"pin": "1"})
     assert secrets.load() == {"pin": "1"}
     assert not (paths.STATE_DIR / "secret.key").exists()
 
 
-def test_other_boards_may_create_key_file(monkeypatch, tmp_path):
-    pi5(monkeypatch, tmp_path, b"Raspberry Pi 4 Model B\x00")
+def test_board_without_otp_may_create_key_file(monkeypatch, tmp_path):
+    board(monkeypatch, tmp_path, PI3)
+    assert not secrets.has_otp_key_store()
     secrets.save({"pin": "1"})
     assert (paths.STATE_DIR / "secret.key").exists()

@@ -302,6 +302,8 @@ def bank(monkeypatch):
     monkeypatch.setattr(fints_client, "make_client", lambda cfg, s: MagicMock())
     monkeypatch.setattr(tan, "list_tan_mechanisms",
                         lambda c: [("942", "pushTAN"), ("912", "Smart-TAN plus (chipTAN)")])
+    calls["media"] = []  # tests set this to what the bank reports
+    monkeypatch.setattr(tan, "list_tan_media", lambda c: calls["media"])
     monkeypatch.setattr(tan, "start_dialog", start_dialog)
     monkeypatch.setattr(tan, "send_tan", send_tan)
     monkeypatch.setattr(tan, "describe_challenge", describe)
@@ -418,6 +420,50 @@ def test_wizard_happy_path(helper, bank, printers, monkeypatch, caplog):
     assert all(PIN not in b for b in bodies)
     assert PIN not in caplog.text
     assert "So geht es Ihrer Box" in get("/")
+
+
+def test_single_tan_medium_is_chosen_automatically(bank):
+    bank["media"] = ["Mein Handy"]
+    c = client()
+    token = go_to_tan(c)
+    c.get("/schritt/tan")
+    page = c.post("/schritt/tan", data={"csrf": token, "aktion": "start", "mechanism": "942"},
+                  follow_redirects=True).get_data(as_text=True)
+    assert "TAN-Medium" not in page and "87654321" in page
+    assert bank["start_cfg"]["bank"]["tan_medium"] == "Mein Handy"
+
+
+def test_no_tan_medium_skips_the_question(bank):
+    c = client()
+    token = go_to_tan(c)
+    c.get("/schritt/tan")
+    c.post("/schritt/tan", data={"csrf": token, "aktion": "start", "mechanism": "942"})
+    assert bank["start_cfg"]["bank"]["tan_medium"] == ""
+
+
+def test_several_tan_media_ask_and_store_the_choice(bank, printers, helper, monkeypatch):
+    from sync import run
+    monkeypatch.setattr(run, "main", lambda: 0)
+    bank["media"] = ["Handy Anna", "Handy <b>Ben</b>"]
+    c = client()
+    token = go_to_tan(c)
+    c.get("/schritt/tan")
+    data = {"csrf": token, "aktion": "start", "mechanism": "942"}
+    page = c.post("/schritt/tan", data=data).get_data(as_text=True)
+    assert "Welches TAN-Medium" in page and "start_cfg" not in bank
+    assert page.count('type="radio"') == 2 and "&lt;b&gt;Ben" in page and "<b>Ben" not in page
+    # a name the bank did not offer is refused
+    page = c.post("/schritt/tan", data=dict(data, medium="Fremdes")).get_data(as_text=True)
+    assert "Welches TAN-Medium" in page and "start_cfg" not in bank
+    page = c.post("/schritt/tan", data=dict(data, medium="Handy Anna"),
+                  follow_redirects=True).get_data(as_text=True)
+    assert bank["start_cfg"]["bank"]["tan_medium"] == "Handy Anna" and "87654321" in page
+    c.post("/schritt/tan", data={"csrf": token, "aktion": "antwort", "tan": "123456"})
+    for name, form in (("drucker", {"printer": "0"}), ("drucker", {"ok": "1"}),
+                       ("passwort", {"pw": "lang-genug", "pw2": "lang-genug"})):
+        c.post(f"/schritt/{name}", data=dict(form, csrf=token))
+    c.post("/schritt/fertig", data={"csrf": token})
+    assert yaml.safe_load(paths.CONFIG.read_text())["bank"]["tan_medium"] == "Handy Anna"
 
 
 def test_decoupled_challenge(bank, monkeypatch):

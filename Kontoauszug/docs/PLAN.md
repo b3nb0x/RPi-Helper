@@ -32,10 +32,10 @@ Ein Keyring auf einer verschlüsselten Datei hätte das Passwort dafür ebenfall
 der SD-Karte – das schützt bei Diebstahl der Karte nicht.
 
 Vorschlag: **AES-256-GCM-Datei `/var/lib/auszugsdruck/secrets.bin` (0600), Schlüssel
-abgeleitet (HKDF) aus dem gerätegebundenen OTP-Schlüssel des Pi 5**
+abgeleitet (HKDF) aus dem gerätegebundenen OTP-Schlüssel des Pi 4/5 (BCM2711/2712)**
 (`rpi-otp-private-key`, wird beim ersten Start einmalig erzeugt). Folge: Die SD-Karte
 allein ist wertlos; Nutzerkennung, PIN und der FinTS-Client-Zustand lassen sich nur
-auf genau diesem Pi entschlüsseln. Fehlt OTP (Pi 4, Test), Fallback auf eine
+auf genau diesem Pi entschlüsseln. Fehlt OTP (Pi 3B+, Zero 2 W, Test), Fallback auf eine
 Schlüsseldatei mit Warnung im Status. Bibliothek: `cryptography` (Debian-Paket).
 
 ## 1. Repo-Struktur
@@ -201,5 +201,5 @@ Admin-Passwort mindestens 10 Zeichen.
 - **Geräteschlüssel**: Der Dienstbenutzer kann den OTP nicht lesen. firstboot.sh (root) leitet bei
   jedem Start `HMAC-SHA256(OTP, "auszugsdruck secrets v1")` nach `/run/auszugsdruck/device.key`
   ab (tmpfs, root:auszugsdruck 0640); `common/secrets.py` macht daraus per HKDF den AES-Schlüssel.
-  Auf einem Pi 5 ohne device.key verweigert die Box den Ersatzschlüssel `secret.key`.
+  Auf einem Pi 4/5 ohne device.key verweigert die Box den Ersatzschlüssel `secret.key`.
 Die Konfigurationsdatei schreibt der Assistent selbst (`/etc/auszugsdruck/` gehört `root:auszugsdruck`, 0770).

@@ -258,6 +258,8 @@ def wizard_cfg(w):
     bank["product_id"] = bank.get("product_id") or os.environ.get("AUSZUGSDRUCK_PRODUCT_ID", "")
     if w.get("mechanism"):
         bank["tan_mechanism"] = w["mechanism"]
+    if "medium" in w:  # "" = the bank asks for none: drop a stale name from an old config
+        bank["tan_medium"] = w["medium"]
     return cfg
 
 
@@ -532,7 +534,7 @@ def step_zugang(w, p):
             errors["pin"] = "Bitte geben Sie Ihre PIN ein."
         if not errors:
             w["secrets"] = {"user_id": user_id, "pin": pin, "customer_id": customer_id}
-            for k in ("mechs", "mechanism"):
+            for k in ("mechs", "mechanism", "media", "medium"):
                 w.pop(k, None)
             drop_challenge(w)
             advance(w, "zugang")
@@ -580,6 +582,13 @@ def fetch_mechanisms(cfg, secrets):
         return tan.list_tan_mechanisms(client)
 
 
+def fetch_media(cfg, secrets):
+    with lock.locked(tan.LOCK_TIMEOUT):
+        client = fints_client.make_client(cfg, secrets)
+        client.fetch_tan_mechanisms()
+        return tan.list_tan_media(client)
+
+
 def step_tan(w, p):
     if not (w.get("secrets") or {}).get("pin"):
         return redirect(url_for(".step", name="zugang"))
@@ -596,7 +605,24 @@ def step_tan(w, p):
         mech = request.form.get("mechanism", "")
         if mech not in dict(w.get("mechs") or []):
             return redirect(url_for(".step", name="tan"))
+        if mech != w.get("mechanism"):  # the media belong to the mechanism
+            for k in ("media", "medium"):
+                w.pop(k, None)
         w["mechanism"] = cfg["bank"]["tan_mechanism"] = mech
+        if "media" not in w:
+            media, err = bank_call(w, p, fetch_media, cfg, w["secrets"])
+            if err:
+                return err
+            w["media"] = media
+        chosen = request.form.get("medium")
+        if chosen in w["media"]:
+            w["medium"] = chosen
+        elif len(w["media"]) < 2:
+            w["medium"] = "".join(w["media"])  # one: automatic, none: no question
+        else:
+            return render_template("tan_medium.html", p=p, mech=mech, media=w["media"],
+                                   pre=w.get("medium"), help=w.get("help", True))
+        cfg["bank"]["tan_medium"] = w["medium"]
         # tan.start_dialog merges its state into the saved secrets, so they must exist first
         secrets_store.save(w["secrets"])
         res, err = bank_call(w, p, tan.start_dialog, cfg, w["secrets"])

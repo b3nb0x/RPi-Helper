@@ -16,6 +16,7 @@ ALLOWED_NAMES = {"fints.formals": re.compile(r"StatementFormat"),
 # Methods the code may use on FinTS client objects.
 ALLOWED_CLIENT_ATTRS = {
     "get_sepa_accounts", "get_statements", "get_statement", "get_tan_mechanisms",
+    "get_tan_media", "is_tan_media_required",
     "fetch_tan_mechanisms", "set_tan_mechanism", "set_tan_medium", "init_tan_response",
     "send_tan", "pause_dialog", "resume_dialog", "deconstruct", "_find_highest_supported_command"}
 

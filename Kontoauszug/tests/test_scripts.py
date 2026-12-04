@@ -463,3 +463,15 @@ def test_update_dir_must_be_root_owned(tmp_path):
 def test_update_reloads_nftables():
     text = (SCRIPTS / "update.sh").read_text()
     assert "systemctl reload nftables || nft -f /etc/nftables.conf" in text
+
+
+def test_firstboot_otp_rule_matches_secrets_py():
+    import re
+
+    from common import secrets
+
+    m = re.search(r'grep -qaE "([^"]+)" /proc/device-tree/compatible',
+                  (SCRIPTS / "firstboot.sh").read_text())
+    assert m
+    assert all(re.search(m.group(1).encode(), chip) for chip in secrets.OTP_CHIPS)
+    assert not re.search(m.group(1).encode(), b"brcm,bcm2837")

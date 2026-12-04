@@ -28,6 +28,18 @@ def wait_held(pressed, hold=5.0, window=10.0, clock=time.monotonic, sleep=time.s
     return False
 
 
+def line_offset(chip, gpio):
+    """Offset of the header pin BCM `gpio`. Pi 4/5 name the lines "GPIOn"; a pin with an
+    alternate function (e.g. GPIO4 = "GPIO_GCLK") or a Pi 3 kernel without names has none:
+    then the SoC's own chip (bcm2835/bcm2711) has offset == BCM number."""
+    try:
+        return chip.line_offset_from_id(f"GPIO{gpio}")
+    except (OSError, ValueError):
+        if chip.get_info().label in ("pinctrl-bcm2835", "pinctrl-bcm2711"):
+            return gpio
+        raise
+
+
 def main():
     try:
         gpio = config.load()["reset_button"]["gpio"]
@@ -39,11 +51,11 @@ def main():
     except ImportError:
         return 1
     settings = gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_UP, active_low=True)
-    # Pi 5 header is gpiochip0 or gpiochip4 depending on kernel: find the line by name
+    # Pi 5 header is gpiochip0 or gpiochip4 depending on kernel: look at every chip
     for chip_path in sorted(Path("/dev").glob("gpiochip*")):
         try:
             with gpiod.Chip(str(chip_path)) as chip:
-                offset = chip.line_offset_from_id(f"GPIO{gpio}")
+                offset = line_offset(chip, gpio)
         except (OSError, ValueError):
             continue
         with gpiod.request_lines(str(chip_path), consumer="auszugsdruck-reset",

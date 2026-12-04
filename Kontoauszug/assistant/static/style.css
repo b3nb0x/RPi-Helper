@@ -13,7 +13,7 @@ main { max-width: 40rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
 h1 { font-size: 1.8rem; line-height: 1.25; margin: .5rem 0 1rem; }
 h2 { font-size: 1.35rem; line-height: 1.3; margin: 1.5rem 0 .5rem; }
 p, li, dd { max-width: 36em; }
-h1, h2, p, li, dd, dt, label, legend, .button, .code { overflow-wrap: anywhere; hyphens: auto; }
+h1, h2, p, li, dd, dt, label, legend, .button, .code { overflow-wrap: anywhere; hyphens: manual; /* auto split "Auszugsbox-Setup" into "Aus-zugsbox" */ }
 a { color: #0b3d91; text-decoration-thickness: 2px; }
 .progress { font-weight: 700; margin: .5rem 0 .25rem; }
 progress { width: 100%; height: .6rem; accent-color: #0b3d91; }

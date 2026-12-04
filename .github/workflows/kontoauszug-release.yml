@@ -128,7 +128,7 @@ jobs:
           SUMS: ${{ steps.zip.outputs.sums }}
         run: >
           gh release create "$TAG" "$ZIP" "$SUMS" --verify-tag --title "Auszugsdruck-Box $TAG"
-          --notes "SD-Karten-Abbild für Raspberry Pi 5. Mit Raspberry Pi Imager
+          --notes "SD-Karten-Abbild für Raspberry Pi 4 und 5 (Pi 3B+ läuft, mit schwächerem Schutz). Mit Raspberry Pi Imager
           (ohne Anpassungen) oder balenaEtcher auf die Karte schreiben. Prüfsumme in SHA256SUMS
           (auch in der ZIP-Datei); Herkunftsnachweis: gh attestation verify <zip> -R ${{ github.repository }}."
 

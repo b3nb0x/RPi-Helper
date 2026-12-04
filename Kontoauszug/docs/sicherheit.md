@@ -17,7 +17,7 @@ Ein Bedrohungsmodell beschreibt, wer angreifen könnte und wie.
 
 | Bedrohung | Schutz |
 |---|---|
-| Jemand stiehlt die Speicherkarte, findet eine weggeworfene Karte oder kopiert ihren Inhalt | PIN, Anmeldename und Bank-Sitzung sind mit einem Schlüssel aus dem Raspberry Pi 5 verschlüsselt. Ohne genau diesen Pi sind sie nicht lesbar. (Andere Daten auf der Karte schon, siehe unten.) |
+| Jemand stiehlt die Speicherkarte, findet eine weggeworfene Karte oder kopiert ihren Inhalt | PIN, Anmeldename und Bank-Sitzung sind mit einem Schlüssel aus dem Chip des Raspberry Pi 4 oder 5 verschlüsselt. Ohne genau diesen Pi sind sie nicht lesbar. (Nicht auf Pi 3B+ und Zero 2 W, siehe unten.) (Andere Daten auf der Karte schon, siehe unten.) |
 | Ein Fehler im Programm löst eine Zahlung aus | Die Box enthält keine Zahlungsfunktion. Ein Test verhindert, dass jemand eine einbaut. |
 | Jemand im Heimnetz will Einstellungen ändern | Admin-Bereich mit Passwort, Sperre nach falschen Versuchen. |
 | Ein Angreifer aus dem Internet | Die Firewall nimmt nur Verbindungen aus privaten Netzen an. Die Box ist kein Router. |
@@ -40,7 +40,7 @@ vorkommen. Bei jedem Push läuft dieser Test in der CI (automatische Prüfung au
 Die Zugangsdaten liegen in `/var/lib/auszugsdruck/secrets.bin` (nur für den Dienstbenutzer
 lesbar, Rechte 0600). Verschlüsselt wird mit AES-256-GCM.
 
-OTP heißt „one-time programmable“: ein kleiner Speicher im Chip des Raspberry Pi 5, den man nur
+OTP heißt „one-time programmable“: ein kleiner Speicher im Chip des Raspberry Pi 4 und 5 (BCM2711 und BCM2712, auch 400, 500, CM4, CM5), den man nur
 einmal beschreiben kann. Beim ersten Start schreibt `firstboot.sh` dort einen zufälligen
 Schlüssel hinein (`rpi-otp-private-key`). Das lässt sich nicht rückgängig machen.
 
@@ -70,12 +70,14 @@ dafür ein Passwort, und das läge wieder auf der Speicherkarte. Folge der OTP-L
 lassen sich nur auf genau diesem Pi entschlüsseln. Eine Sicherung auf ein anderes Gerät ist
 nicht möglich (siehe [betrieb.md](betrieb.md#sicherung)).
 
-**Ersatzschlüssel nur ohne Pi 5:** Auf einem Raspberry Pi 5 verweigert die Box eine
-Schlüsseldatei auf der Karte. Fehlt dort der Geräteschlüssel, speichert sie keine
-Zugangsdaten („Geräteschlüssel nicht lesbar“). Auf anderen Geräten (älterer Pi, Testrechner)
-erzeugt sie eine zufällige Schlüsseldatei `/var/lib/auszugsdruck/secret.key` (0600). Dann
-schützt die Verschlüsselung **nicht** gegen Diebstahl der Karte, und die Statusseite zeigt
-einen Hinweis.
+**Ersatzschlüssel nur auf Geräten ohne OTP-Schlüssel:** Auf Raspberry Pi 4 und 5 (und
+Varianten) verweigert die Box eine Schlüsseldatei auf der Karte. Fehlt dort der
+Geräteschlüssel, speichert sie keine Zugangsdaten („Geräteschlüssel nicht lesbar“). Auf
+Geräten ohne diesen Schlüsselspeicher (Pi 3B+, Zero 2 W, Testrechner) erzeugt sie eine
+zufällige Schlüsseldatei `/var/lib/auszugsdruck/secret.key` (0600). Die Box funktioniert dann,
+aber das Versprechen „die Karte allein ist wertlos“ gilt **nicht**: Wer die Karte hat, hat
+auch die Schlüsseldatei und kann PIN und Bank-Sitzung entschlüsseln. Die Statusseite zeigt
+einen Hinweis. Wer die Box nutzen will, sollte dort einen Pi 4 oder 5 nehmen.
 
 **Unverschlüsselt auf der Karte** liegen: die gedruckten Auszüge als PDF (`gedruckt/`, werden
 nach 90 Tagen gelöscht), die Liste der abgerufenen Auszüge (`state.db`), IBAN und Bank in
@@ -212,7 +214,7 @@ Warum ist das noch nicht umgesetzt?
 
 - Die Box muss nach einem Stromausfall **ohne Eingabe** wieder starten. Eine verschlüsselte
   Partition bräuchte ein Passwort beim Start, oder den Schlüssel automatisch aus dem
-  OTP-Speicher in einer frühen Startphase (initramfs). Das ist auf dem Pi 5 möglich, aber
+  OTP-Speicher in einer frühen Startphase (initramfs). Das ist auf dem Pi 4 und 5 möglich, aber
   aufwendig und schwer zu testen.
 - Ein Fehler dabei macht die Box unbrauchbar. Gerade für Menschen ohne Technikwissen ist das
   schlimmer als das Risiko.

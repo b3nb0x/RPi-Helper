@@ -137,7 +137,7 @@ sich nie selbst aus dem Internet.
 ## Sicherung
 
 Eine Sicherung der Zugangsdaten auf einen anderen Raspberry Pi geht absichtlich nicht.
-Sie sind mit einem Schlüssel verschlüsselt, der fest in genau diesem Raspberry Pi 5 steckt.
+Sie sind mit einem Schlüssel verschlüsselt, der fest in genau diesem Raspberry Pi steckt (Pi 4 oder 5; auf einem Pi 3B+ liegt er als Datei auf der Karte).
 **Neuer Raspberry Pi = neue Einrichtung.** Auch eine kopierte Speicherkarte nützt in einem
 anderen Gerät nichts.
 

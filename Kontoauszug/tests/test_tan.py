@@ -63,6 +63,28 @@ def test_list_tan_mechanisms():
     assert tan.list_tan_mechanisms(client) == [("912", "chipTAN")]
 
 
+def _media_client(required, media):
+    client = MagicMock()
+    client.is_tan_media_required.return_value = required
+    client.get_tan_media.return_value = media
+    return client
+
+
+def test_list_tan_media():
+    named = [MagicMock(tan_medium_name="Handy"), MagicMock(tan_medium_name="Karte"),
+             MagicMock(tan_medium_name=None)]
+    assert tan.list_tan_media(_media_client(True, ("ALL", named))) == ["Handy", "Karte"]
+
+
+@pytest.mark.parametrize("required,media", [(False, ("ALL", [MagicMock(tan_medium_name="x")])),
+                                            (True, None), (True, ("ALL", []))])
+def test_list_tan_media_empty_when_bank_needs_no_choice(required, media):
+    client = _media_client(required, media)
+    assert tan.list_tan_media(client) == []
+    if not required:
+        client.get_tan_media.assert_not_called()
+
+
 def test_supports_statements():
     client = MagicMock()
     assert tan.supports_statements(client)

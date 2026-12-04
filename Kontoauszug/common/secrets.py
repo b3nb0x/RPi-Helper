@@ -13,14 +13,17 @@ from common import atomic, paths
 
 VERSION = b"\x01"
 NONCE_LEN = 12
-MODEL_FILE = Path("/proc/device-tree/model")  # overridable for tests
+COMPATIBLE_FILE = Path("/proc/device-tree/compatible")  # overridable for tests
+# rpi-otp-private-key only works on BCM2711 (Pi 4, 400, CM4) and BCM2712 (Pi 5, 500, CM5)
+OTP_CHIPS = (b"brcm,bcm2711", b"brcm,bcm2712")
 
 
-def _is_pi5():
+def has_otp_key_store():
     try:
-        return b"Raspberry Pi 5" in MODEL_FILE.read_bytes()
+        compatible = COMPATIBLE_FILE.read_bytes()
     except OSError:
         return False
+    return any(chip in compatible for chip in OTP_CHIPS)
 
 
 def _device_key():
@@ -41,8 +44,8 @@ def using_fallback_key():
 def _key():
     ikm = _device_key()
     if ikm is None:
-        # a Pi 5 must never silently fall back to a key file an attacker could plant
-        if _is_pi5():
+        # a board with OTP must never silently fall back to a key file an attacker could plant
+        if has_otp_key_store():
             raise SecretsError("Geräteschlüssel nicht lesbar")
         key_file = paths.STATE_DIR / "secret.key"
         _create_key_file(key_file)

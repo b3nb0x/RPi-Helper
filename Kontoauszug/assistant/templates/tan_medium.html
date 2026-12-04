@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf_field with context %}
+{% block title %}TAN-Medium{% endblock %}
+{% block main %}
+<h1>Welches TAN-Medium?</h1>
+{% include "_hilfe.html" %}
+<p>Bei Ihrer Bank sind mehrere Geräte oder Apps eingerichtet. Wählen Sie das, mit dem Sie die TAN bekommen.</p>
+{% if help %}
+<p class="extra">Das kann zum Beispiel Ihr Handy oder ein TAN-Generator sein. Die Bank schickt die Freigabe nur an das Gerät, das Sie hier wählen.</p>
+{% endif %}
+<form method="post" action="{{ url_for('main.step', name='tan') }}">{{ csrf_field() }}
+<input type="hidden" name="aktion" value="start">
+<input type="hidden" name="mechanism" value="{{ mech }}">
+<fieldset>
+  <legend>TAN-Medium</legend>
+  {% for name in media %}
+  <div class="choice">
+    <input type="radio" name="medium" id="t{{ loop.index }}" value="{{ name }}" {% if name == pre %}checked{% endif %} required>
+    <label for="t{{ loop.index }}">{{ name }}</label>
+  </div>
+  {% endfor %}
+</fieldset>
+<button type="submit" class="button">Freigabe starten</button>
+</form>
+{% endblock %}

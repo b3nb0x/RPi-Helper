@@ -63,7 +63,7 @@ fällt Schritt 1 weg. Öffnen Sie dann gleich `http://auszugsbox.local`. Das Kab
 
 ### Schritt 1: WLAN
 
-*Bild folgt*
+<img src="docs/img/schritt-1.png" alt="Schritt 1: WLAN" width="300">
 
 Die Box öffnet ein eigenes WLAN mit dem Namen **„Auszugsbox-Setup“**. Verbinden Sie Ihr Handy
 damit. Die Einrichtungsseite öffnet sich von selbst. Wählen Sie Ihr Heim-WLAN und geben Sie
@@ -73,21 +73,21 @@ Ihr WLAN braucht ein Passwort (WPA2). Offene WLANs und Router, die nur WPA3 kön
 
 ### Schritt 2: Bank
 
-*Bild folgt*
+<img src="docs/img/schritt-2.png" alt="Schritt 2: Bank" width="300">
 
 Geben Sie Ihre IBAN oder Ihre Bankleitzahl (BLZ) ein. Die Box zeigt den Namen Ihrer Bank.
 Bestätigen Sie ihn.
 
 ### Schritt 3: Zugang
 
-*Bild folgt*
+<img src="docs/img/schritt-3.png" alt="Schritt 3: Zugang" width="300">
 
 Geben Sie Ihren Anmeldenamen für das Onlinebanking und Ihre PIN ein.
 Manche Banken geben zusätzlich eine Kunden-ID; nur dann tragen Sie diese auch ein.
 
 ### Schritt 4: TAN-Freischaltung
 
-*Bild folgt*
+<img src="docs/img/schritt-4.png" alt="Schritt 4: TAN-Freischaltung" width="300">
 
 Die Bank möchte einmal bestätigen, dass Sie es sind. Dafür brauchen Sie eine TAN
 (eine Zahl, die nur einmal gilt). Die Box kann:
@@ -100,14 +100,14 @@ Dieser Schritt ist am schwierigsten. Holen Sie gern eine Vertrauensperson dazu.
 
 ### Schritt 5: Drucker und Testseite
 
-*Bild folgt*
+<img src="docs/img/schritt-5.png" alt="Schritt 5: Drucker und Testseite" width="300">
 
 Die Box sucht Ihren Drucker. Wählen Sie ihn aus. Die Box druckt eine Testseite.
 Bestätigen Sie, dass die Seite herausgekommen ist.
 
 ### Schritt 6: Passwort und erster Abruf
 
-*Bild folgt*
+<img src="docs/img/schritt-6.png" alt="Schritt 6: Fertig eingerichtet" width="300">
 
 Legen Sie ein Passwort für die Vertrauensperson fest (mindestens 10 Zeichen). Schreiben Sie es auf.
 Dann holt die Box zum ersten Mal Ihre Kontoauszüge ab. Beim ersten Mal druckt sie je Konto nur
