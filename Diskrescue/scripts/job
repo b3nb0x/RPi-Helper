@@ -124,10 +124,10 @@ if [[ $MODE == auto ]]; then
 	state mounting
 	open_image
 	if ((FILES > 0)); then
-		state done
+		state "done"
 		exit 0
 	fi
 fi
 state carving
 carve
-state done
+state "done"
