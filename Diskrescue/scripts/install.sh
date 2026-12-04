@@ -14,7 +14,7 @@ USER_NAME=diskrescue
 # off first (no_auto_assembly below), for RAID from disk images.
 PACKAGES=(gddrescue testdisk smartmontools ntfs-3g exfatprogs rsync python3-flask
 	python3-waitress avahi-daemon nftables sudo network-manager unattended-upgrades
-	mdadm lvm2 sleuthkit libfsapfs-utils hfsprogs)
+	mdadm lvm2 sleuthkit libfsapfs-utils)
 # udev rules and units that would assemble, activate or check arrays on their own
 UDEV_OFF=(64-md-raid-assembly.rules 69-lvm.rules)
 UNITS_OFF=(mdmonitor.service mdmonitor-oneshot.service mdmonitor-oneshot.timer
@@ -34,6 +34,7 @@ no_auto_assembly() { # before mdadm/lvm2 are installed: on a live Pi the NAS dis
 	install -m 0644 "$SRC/scripts/mdadm-default" /etc/default/mdadm
 	install -m 0644 "$SRC/scripts/lvmlocal.conf" /etc/lvm/lvmlocal.conf
 	install -m 0644 "$SRC/scripts/modprobe-diskrescue.conf" /etc/modprobe.d/diskrescue.conf
+	install -D -m 0755 "$SRC/scripts/initramfs-hook" /etc/initramfs-tools/hooks/zz-diskrescue
 	# in-kernel autodetect of old 0.90 arrays
 	f=/boot/firmware/cmdline.txt
 	if [[ -f $f ]] && ! grep -q 'raid=noautodetect' "$f"; then sed -i '1s/$/ raid=noautodetect/' "$f"; fi
@@ -88,4 +89,7 @@ install -d -m 0700 /var/lib/diskrescue-root # disks once chosen as defective (sc
 
 if [[ -d /run/systemd/system ]]; then systemctl daemon-reload; fi
 systemctl enable diskrescue.service nftables.service avahi-daemon.service NetworkManager.service
+# an update on a running box: the old web app still sits in the replaced $APP (VM test);
+# a running rescue job is its own unit and keeps going
+if [[ -d /run/systemd/system ]]; then systemctl try-restart diskrescue.service; fi
 echo "install.sh: done ($SRC -> $APP)"

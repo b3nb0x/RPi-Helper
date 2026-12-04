@@ -34,7 +34,9 @@ def helper(*args: str, timeout: int = 120) -> str:
         return ""
     r = subprocess.run([*HELPER, *args], capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
-        msg = r.stderr.strip().removeprefix("helper: ") or "Unbekannter Fehler"
+        # last line: the helper's own message; shell warnings may come before it (VM test)
+        lines = r.stderr.strip().splitlines()
+        msg = lines[-1].removeprefix("helper: ") if lines else "Unbekannter Fehler"
         raise HelperError(msg)
     return r.stdout
 

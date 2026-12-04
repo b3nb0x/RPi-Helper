@@ -302,7 +302,8 @@ repair() { # device dir fstype hint: fix the filesystem index on an overlay, mou
 		if [[ $hint == alt=* ]]; then
 			dd if="$ovl" of="$ovl" bs=512 skip=$((${hint#alt=} / 512)) seek=2 count=1 conv=notrunc status=none
 		fi
-		fsck.hfsplus -fy "$ovl" >/dev/null 2>&1 || true
+		# hfsprogs is non-free in Debian: used when present, not installed by us
+		if command -v fsck.hfsplus >/dev/null; then fsck.hfsplus -fy "$ovl" >/dev/null 2>&1 || true; fi
 		mount -t hfsplus -o ro,nosuid,nodev,noexec "$ovl" "$dir" ;;
 	*) # ext: e2fsck, with the backup superblock if the primary is gone
 		if [[ $hint == sb=* ]]; then
@@ -373,14 +374,16 @@ carve() { # photorec over every image / assembled RAID → Gefunden/
 		IFS=$'\t' read -r dev out <<<"$c"
 		mkdir -p "$out/Gefunden"
 		# shortcut: photorec restarts from scratch (its /cmd resume is unreliable)
+		# default file types: "everything" adds formats like dovecot that match zero blocks
+		# (VM test: 13050 false hits on a 1 GB ext4 image)
 		(cd "$out/Gefunden" && TERM=dumb photorec /log /d "$out/Gefunden/datei" /cmd "$dev" \
-			partition_none,options,keep_corrupted_file_no,fileopt,everything,enable,wholespace,search) \
+			partition_none,options,keep_corrupted_file_no,wholespace,search) \
 			>/dev/null || true
 		FILES=$((FILES + $(find "$out/Gefunden" -type f ! -name 'photorec.*' ! -name report.xml | wc -l)))
 	done
 }
 
-undelete() { # deleted files with their names (NTFS, FAT, exFAT, ext, HFS+) → Gelöscht/
+undelete() { # deleted files with names → Gelöscht/; VM test: NTFS, exFAT yes; ext4, HFS+ never
 	local v dev out name fs hint dest
 	state undeleting
 	for v in "${VOLS[@]}"; do

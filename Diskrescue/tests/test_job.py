@@ -125,3 +125,12 @@ def test_ntfs_repaired_on_overlay_only(job):
     drop = calls.index(next(c for c in calls if c.startswith("dmsetup remove")))
     assert drop < calls.index(next(c for c in calls if c.startswith("losetup -d")))
     assert (base / "usb-A" / "Dateien-repariert" / "Partition-1" / "brief.txt").exists()
+
+
+def test_carve_uses_photorec_default_file_types(job):
+    """VM test: "everything" made photorec report 13050 dovecot files from zero blocks."""
+    job("auto", "1", "usb-A", FAKE_FS="ext4")  # an image to carve from
+    r, state, calls, _ = job("carve", "1", "usb-A", FAKE_FS="ext4")
+    assert r.returncode == 0, r.stderr
+    rec = [c for c in calls if c.startswith("photorec")]
+    assert rec and not any("everything" in c for c in rec)

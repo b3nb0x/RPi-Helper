@@ -1,6 +1,6 @@
-# /etc/default/mdadm for Diskrescue: no assembly in the initramfs, no checks, no monitor.
+# /etc/default/mdadm for Diskrescue: no checks, no monitor. (The initramfs is handled by
+# scripts/initramfs-hook: trixie's mdadm ignores INITRDSTART and rewrites this file.)
 # SPDX-License-Identifier: Apache-2.0
-INITRDSTART='none'
 AUTOCHECK=false
 AUTOSCAN=false
 START_DAEMON=false

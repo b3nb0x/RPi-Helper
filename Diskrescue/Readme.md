@@ -21,7 +21,7 @@ Sie können nichts kaputtmachen, was nicht schon kaputt ist.
 | Windows sagt „Sie müssen den Datenträger formatieren“ oder zeigt die Platte als **RAW** | Ja |
 | Die Platte erscheint in der Datenträgerverwaltung als „Nicht zugeordnet“ (Partition gelöscht) | Ja |
 | Das Inhaltsverzeichnis der Platte (bei NTFS die **MFT**, bei Linux der **Superblock**) ist kaputt | Ja. Die Box repariert es auf einer Kopie. Klappt das nicht, kommen die Dateien ohne Namen zurück |
-| Dateien wurden **gelöscht** (Papierkorb geleert) | Oft ja, mit Namen (Knopf „Gelöschte Dateien mit Namen suchen“) |
+| Dateien wurden **gelöscht** (Papierkorb geleert) | Windows-Platten und USB-Sticks (NTFS, exFAT, FAT): oft ja, mit Namen. Linux und Mac: nur ohne Namen (Knopf „Dateireste ohne Namen suchen“) |
 | Die Platte ist sehr langsam, hängt oder meldet Lesefehler | Ja, genau dafür ist sie gebaut |
 | Versehentlich formatiert | Meistens, aber ohne Ordner und Namen |
 | Die Platte **klackert, piept oder dreht nicht an** | **Nein.** Bitte sofort ausschalten und zu einem Datenrettungslabor bringen. Jeder weitere Versuch kann die Daten zerstören. |
@@ -184,7 +184,9 @@ Diskrescue/
   repariert. Die Dateien sind meist in Ordnung, prüfen Sie wichtige Dateien trotzdem.
 - Fehlt etwas oder wurde etwas gelöscht? Klicken Sie auf **Gelöschte Dateien mit Namen
   suchen**. Die Box holt gelöschte Dateien zurück, deren Einträge noch im Inhaltsverzeichnis
-  stehen. Sie landen in **Gelöscht**, mit Namen.
+  stehen. Sie landen in **Gelöscht**, mit Namen. Das klappt bei Windows-Platten und
+  USB-Sticks (NTFS, exFAT, FAT). Linux- (ext4) und Mac-Platten (HFS+, APFS) löschen diese
+  Einträge mit: Dort hilft nur **Dateireste ohne Namen suchen**.
 - Fehlt dann noch etwas? **Dateireste ohne Namen suchen** durchsucht die ganze Kopie nach
   Fotos, Dokumenten, Musik usw. Diese Dateien landen in **Gefunden**, aber **ohne ihre alten
   Namen und Ordner**. Das dauert lange.
@@ -214,7 +216,7 @@ bis die grüne Lampe nicht mehr blinkt. Dann den Stecker ziehen.
      Anfängen von Laufwerken, auch nach deren **Sicherheitskopien** (Ersatz-Superblöcke von
      ext4, Bootsektor-Kopie von NTFS, Ersatz-Header von HFS+). Das kann einige Stunden dauern.
    - **Inhaltsverzeichnis kaputt:** Lässt sich ein Laufwerk nicht öffnen, repariert die Box
-     es mit `ntfsfix`, `e2fsck` oder `fsck.hfsplus`, aber **nie in der Kopie selbst**: alle
+     es mit `ntfsfix` oder `e2fsck` (HFS+: über den Ersatz-Header), aber **nie in der Kopie selbst**: alle
      Änderungen landen in einer Wegwerf-Schicht darüber (Device-Mapper-Snapshot), die am Ende
      gelöscht wird. `abbild.img` bleibt unverändert.
 3. **Dateien retten.** Wurde ein Laufwerk gefunden, kopiert die Box alle Dateien mit Ordnern
@@ -317,18 +319,22 @@ python3 build/screenshots.py
 
 ### Bekannte Grenzen (v0.2)
 
+- **In einer VM getestet** (Debian 13, amd64, Kernel 6.12; Testplatten mit bekanntem Inhalt):
+  - Synology-artiges RAID5 → LVM → ext4 aus den Kopien zusammengesetzt, auch mit einer
+    fehlenden Platte; das gerettete Foto ist bitgenau gleich dem Original.
+  - NTFS mit zerstörtem Bootsektor (über die Sicherheitskopie repariert), ext4 mit zerstörtem
+    Superblock (über einen Ersatz-Superblock), HFS+; APFS wird eingehängt.
+  - Die defekten Platten sind danach Bit für Bit unverändert (Prüfsummen vorher/nachher).
+  - Nach dem Start mit angeschlossenen NAS-Platten bleibt `/proc/mdstat` leer, auch das
+    initramfs setzt nichts zusammen.
+  - `mdadm`, LVM, `fsapfsmount`, photorec und sleuthkit laufen in der Sandbox der Rettung.
 - Noch **nicht auf echter Hardware getestet**:
-  - der photorec-Aufruf ohne Terminal (`/cmd`),
+  - der Pi selbst (arm64-Kernel mit `raid456`, `dm-snapshot`, `hfsplus`; die Pakete auf arm64),
+  - wirklich defekte Platten (Lesefehler, abbrechende USB-Verbindung),
   - der NetworkManager-Fallback auf 169.254.x.x bei direkt angeschlossenem Laptop,
   - SMART hinter verschiedenen USB-Adaptern,
-  - RAID: dass der Pi-Kernel `raid456`, `dm-snapshot` und `hfsplus` mitbringt, dass `mdadm`
-    aus Overlays über schreibgeschützten Loop-Geräten zusammensetzt, LVM-Aktivierung auf
-    Synology-SHR, btrfs von Synology DSM 7,
-  - dass nach dem Start mit angeschlossenen NAS-Platten `/proc/mdstat` leer bleibt
-    (kein automatisches Zusammensetzen), auch im initramfs,
-  - `fsapfsmount` (APFS) und `tsk_recover` auf arm64.
-  - dass `mdadm`, LVM und die FUSE-Programme in der Sandbox der Rettung
-    (`ProtectSystem=strict`, nur Zielplatte und `/run` beschreibbar) laufen.
+  - btrfs von Synology DSM 7, APFS mit echten Mac-Daten,
+  - gelöschte Dateien auf FAT-Sticks (NTFS und exFAT getestet).
 - FAT32, exFAT und APFS werden bei gelöschter Partitionstabelle nur über ihren ersten
   Header gefunden, nicht über Sicherheitskopien.
 - Verschlüsselte Laufwerke, Hardware-RAID, ZFS, btrfs-RAID und Apple Fusion Drive kann die

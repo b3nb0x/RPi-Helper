@@ -46,13 +46,14 @@ def test_raid_tools_tamed_before_install():
     text = (SCRIPTS / "install.sh").read_text()
     assert text.index("\nno_auto_assembly\n") < text.index("apt-get install")
     assert text.index("update-initramfs") > text.index("no_auto_assembly")
+    assert "/etc/initramfs-tools/hooks/zz-diskrescue" in text  # VM test: initramfs assembled md
     off = re.search(r"UDEV_OFF=\((.*?)\)", text, re.S)[1].split()
     assert {"64-md-raid-assembly.rules", "69-lvm.rules"} <= set(off)
     units = re.search(r"UNITS_OFF=\((.*?)\)", text, re.S)[1].split()
     assert {"mdadm-last-resort@.timer", "mdmonitor.service", "lvm2-monitor.service"} <= set(units)
     conf = (SCRIPTS / "mdadm.conf").read_text()
     assert "AUTO -all" in conf and "DEVICE /dev/null" in conf
-    assert "INITRDSTART='none'" in (SCRIPTS / "mdadm-default").read_text()
+    assert "START_DAEMON=false" in (SCRIPTS / "mdadm-default").read_text()
 
 
 def test_lvm_never_sees_a_real_disk():
