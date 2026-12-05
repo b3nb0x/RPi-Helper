@@ -71,8 +71,10 @@ def test_initramfs_hook_strips_raid_and_lvm(tmp_path):
     """VM test: the initramfs assembled a NAS member set at boot."""
     hook = SCRIPTS / "initramfs-hook"
     assert os.access(hook, os.X_OK)
-    gone = ["usr/lib/udev/rules.d/64-md-raid-assembly.rules", "lib/udev/rules.d/69-lvm.rules",
-            "scripts/local-top/mdadm", "scripts/local-block/lvm2", "usr/sbin/mdadm"]
+    gone = [f"{lib}/udev/rules.d/{r}" for lib in ("usr/lib", "lib")
+            for r in ("64-md-raid-assembly.rules", "69-lvm.rules")]
+    gone += [f"scripts/{s}/{t}" for s in ("local-block", "local-top") for t in ("mdadm", "lvm2")]
+    gone += ["usr/sbin/mdadm", "sbin/mdadm"]
     for f in [*gone, "usr/sbin/blockdev"]:
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f).touch()
