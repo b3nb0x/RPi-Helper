@@ -4,6 +4,15 @@ In einer VM ist v0.2.1 durchgetestet (siehe Readme, „Bekannte Grenzen“). Was
 echten Pi geht, steht hier. Die Box hat absichtlich kein Login: Alles wird über die
 Webseite geprüft, Prüfsummen am eigenen Linux-PC.
 
+Zum Abhaken im Terminal (am Linux-PC):
+
+```sh
+bash pi-test.sh            # fragt Test für Test: ok / Fehler / übersprungen, mit Bemerkung
+```
+
+Das Ergebnis landet in `pi-test-ergebnis.md`. Nach einem Abbruch macht ein neuer Start
+beim nächsten offenen Test weiter.
+
 ## Was Sie brauchen
 
 - Raspberry Pi 4 oder 5 (2 GB reichen), Netzteil, microSD-Karte mit dem Diskrescue-Image
