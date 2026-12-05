@@ -56,6 +56,35 @@ def test_raid_tools_tamed_before_install():
     assert "START_DAEMON=false" in (SCRIPTS / "mdadm-default").read_text()
 
 
+def test_udev_rule_makes_every_new_disk_read_only():
+    """First layer of source protection: no other test reads this file."""
+    rule = [x for x in (SCRIPTS / "60-diskrescue-ro.rules").read_text().splitlines()
+            if x.strip() and not x.startswith("#")]
+    assert len(rule) == 1
+    keys = dict(re.findall(r'(\w+)[=+]=?"([^"]*)"', rule[0]))
+    assert keys["ACTION"] == "add" and keys["SUBSYSTEM"] == "block"
+    assert set(keys["KERNEL"].split("|")) == {"sd*", "nvme*"}  # never mmcblk*: the box's SD card
+    assert keys["RUN"] == "/usr/sbin/blockdev --setro /dev/%k"
+
+
+def test_initramfs_hook_strips_raid_and_lvm(tmp_path):
+    """VM test: the initramfs assembled a NAS member set at boot."""
+    hook = SCRIPTS / "initramfs-hook"
+    assert os.access(hook, os.X_OK)
+    gone = ["usr/lib/udev/rules.d/64-md-raid-assembly.rules", "lib/udev/rules.d/69-lvm.rules",
+            "scripts/local-top/mdadm", "scripts/local-block/lvm2", "usr/sbin/mdadm"]
+    for f in [*gone, "usr/sbin/blockdev"]:
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).touch()
+    env = {**os.environ, "DESTDIR": str(tmp_path)}
+    out = subprocess.run([str(hook), "prereqs"], env=env, capture_output=True, text=True,
+                         check=True)
+    assert out.stdout.split() == ["mdadm", "lvm2"]  # runs after the hooks that add the files
+    subprocess.run([str(hook)], env=env, check=True)
+    assert not any((tmp_path / f).exists() for f in gone)
+    assert (tmp_path / "usr/sbin/blockdev").exists()  # removes only its own list
+
+
 def test_lvm_never_sees_a_real_disk():
     conf = (SCRIPTS / "lvmlocal.conf").read_text()
     assert re.search(r"event_activation\s*=\s*0", conf)
