@@ -317,24 +317,25 @@ python3 build/screenshots.py
 - **Lokal:** siehe Kommentar in `build/config`.
 - **Auf einem vorhandenen Raspberry Pi OS Lite:** `sudo Diskrescue/scripts/install.sh`.
 
-### Bekannte Grenzen (v0.2)
+### Bekannte Grenzen (v0.2.1)
 
 - **In einer VM getestet** (Debian 13, amd64, Kernel 6.12; Testplatten mit bekanntem Inhalt):
   - Synology-artiges RAID5 → LVM → ext4 aus den Kopien zusammengesetzt, auch mit einer
     fehlenden Platte; das gerettete Foto ist bitgenau gleich dem Original.
   - NTFS mit zerstörtem Bootsektor (über die Sicherheitskopie repariert), ext4 mit zerstörtem
-    Superblock (über einen Ersatz-Superblock), HFS+; APFS wird eingehängt.
+    Superblock (über einen Ersatz-Superblock), HFS+ und APFS mit echten Dateien.
+  - NAS wie Synology DSM 7 (RAID5 → LVM → btrfs), auch wenn das NAS mitten im Neuaufbau
+    einer Platte ausgefallen ist: Die halb aufgebaute Platte bleibt draußen, die Seite sagt
+    warum. Gelöschte Dateien mit Namen von NTFS, exFAT und FAT.
   - Die defekten Platten sind danach Bit für Bit unverändert (Prüfsummen vorher/nachher).
   - Nach dem Start mit angeschlossenen NAS-Platten bleibt `/proc/mdstat` leer, auch das
     initramfs setzt nichts zusammen.
   - `mdadm`, LVM, `fsapfsmount`, photorec und sleuthkit laufen in der Sandbox der Rettung.
-- Noch **nicht auf echter Hardware getestet**:
+- Noch **nicht auf echter Hardware getestet** (Prüfliste: [docs/pi-test.md](docs/pi-test.md)):
   - der Pi selbst (arm64-Kernel mit `raid456`, `dm-snapshot`, `hfsplus`; die Pakete auf arm64),
   - wirklich defekte Platten (Lesefehler, abbrechende USB-Verbindung),
   - der NetworkManager-Fallback auf 169.254.x.x bei direkt angeschlossenem Laptop,
-  - SMART hinter verschiedenen USB-Adaptern,
-  - btrfs von Synology DSM 7, APFS mit echten Mac-Daten,
-  - gelöschte Dateien auf FAT-Sticks (NTFS und exFAT getestet).
+  - SMART hinter verschiedenen USB-Adaptern.
 - FAT32, exFAT und APFS werden bei gelöschter Partitionstabelle nur über ihren ersten
   Header gefunden, nicht über Sicherheitskopien.
 - Verschlüsselte Laufwerke, Hardware-RAID, ZFS, btrfs-RAID und Apple Fusion Drive kann die
