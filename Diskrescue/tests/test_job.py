@@ -149,8 +149,14 @@ def test_raid_member_still_rebuilding_is_left_out(job):
     assert not any(" snapshot /dev/loop2p1 " in c for c in tables)
 
 
+def test_raid_too_few_with_one_rebuilding_says_why(job):
+    r, state, _, _ = job("auto", "1", "usb-A", "usb-C", FAKE_REC="/dev/loop1p1")
+    assert r.returncode == 0, r.stderr
+    assert state["phase"] == "incomplete"
+    assert "neu aufgebaut" in state["message"] and "anschließen" not in state["message"]
+
+
 def test_carve_again_replaces_the_old_finds(job):
-    job("auto", "1", "usb-A", FAKE_FS="ext4")
     _, _, _, base = job("auto", "1", "usb-A", FAKE_FS="ext4")
     old = base / "usb-A" / "Gefunden" / "datei.1"
     old.mkdir(parents=True)

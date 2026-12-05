@@ -62,4 +62,9 @@ def test_member_still_rebuilding_is_never_used(tmp_path):
     assert r.returncode == 0 and r.stdout.split() == ["/dev/x", "/dev/y"]
     r = subprocess.run([sys.executable, "-I", script, "raid5", "3", f"/dev/x={good}=u1=0",
                         f"/dev/z={good}=u3=1"], capture_output=True, text=True)
-    assert r.returncode == 2 and "Wiederaufbau" in r.stderr
+    assert r.returncode == 2 and "1 weitere Platte wurde" in r.stderr
+    # the same disk imaged twice, one copy flagged: the complete copy is used
+    r = subprocess.run([sys.executable, "-I", script, "raid5", "3", f"/dev/x={good}=u1=0",
+                        f"/dev/z1={good}=u3=1", f"/dev/z2={good}=u3=0"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.split() == ["/dev/x", "/dev/z2"]
