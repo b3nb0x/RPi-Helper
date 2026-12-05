@@ -1,6 +1,7 @@
 import json
 import logging
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -151,6 +152,22 @@ def test_product_id_from_environment(monkeypatch):
     assert cls.call_args.kwargs["product_id"] == "ENVID"
 
 
+def test_product_version_is_ours_not_python_fints():
+    import tomllib  # noqa: PLC0415
+    want = tomllib.loads((Path(fints_client.__file__).parents[1] / "pyproject.toml").read_text())
+    with patch.object(fints_client, "FinTS3PinTanClient") as cls:
+        fints_client.make_client(_cfg(), {"user_id": "u", "pin": "1"})
+    sent = cls.call_args.kwargs["product_version"]
+    assert sent == want["project"]["version"]
+    assert 0 < len(sent) <= 5  # FinTS: an..5; a longer version must be shortened by hand, not cut
+
+
+def test_product_version_fallback_logs(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(fints_client, "__file__", str(tmp_path / "sync" / "fints_client.py"))
+    assert fints_client.app_version() == "0"
+    assert "Produktversion=0" in caplog.text
+
+
 def test_empty_product_id_status(setup):
     config.save(_cfg(product_id=""))
     assert run.main() == 1
@@ -165,6 +182,7 @@ def test_make_client_passes_settings_and_state():
     args, kw = cls.call_args
     assert args == ("12345678", "u", "1", "https://x.example")
     assert kw == {"customer_id": "c", "tan_medium": "Gen", "product_id": "P",
+                  "product_version": fints_client.app_version(),
                   "from_data": b"state"}
     client.set_tan_mechanism.assert_called_once_with("912")
 

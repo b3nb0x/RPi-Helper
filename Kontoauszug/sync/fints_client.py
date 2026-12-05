@@ -1,5 +1,8 @@
 import base64
+import logging
 import os
+import tomllib
+from pathlib import Path
 
 from fints.client import FinTS3PinTanClient
 
@@ -9,6 +12,16 @@ from common import secrets as secrets_store
 
 class ConfigError(ValueError):
     pass
+
+
+def app_version():
+    """Our version for the FinTS element "Produktversion" (registration duty; an..5)."""
+    try:
+        with open(Path(__file__).resolve().parents[1] / "pyproject.toml", "rb") as f:
+            return tomllib.load(f)["project"]["version"]  # length <= 5 is checked by a test
+    except (OSError, KeyError, tomllib.TOMLDecodeError) as e:
+        logging.getLogger("sync").warning("pyproject.toml unreadable (%s), Produktversion=0", e)
+        return "0"  # never python-fints' own version: that would claim to be another product
 
 
 def make_client(cfg, secrets):
@@ -30,6 +43,7 @@ def make_client(cfg, secrets):
         customer_id=secrets.get("customer_id") or None,
         tan_medium=bank.get("tan_medium") or None,
         product_id=product_id,
+        product_version=app_version(),
         from_data=base64.b64decode(state) if state else None,
     )
     client.connection.session.max_redirects = 0  # a redirect would send the PIN elsewhere
