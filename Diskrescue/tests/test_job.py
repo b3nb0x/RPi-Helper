@@ -38,7 +38,8 @@ esac""",
     "mdadm": r"""
 case "$*" in
   --examine*) printf 'MD_LEVEL=raid5\nMD_DEVICES=3\nMD_NAME=DiskStation:2\n'
-    [[ $* != *--export* && " ${FAKE_REC:-} " == *" ${@: -1} "* ]] && echo "Recovery Offset : 8 sectors"
+    [[ $* != *--export* && " ${FAKE_REC:-} " == *" ${@: -1} "* ]] &&
+      echo "Recovery Offset : 8 sectors"
     printf 'MD_DEV_UUID=%s\n' "${@: -1}" ;;
 esac""",
     "ntfs-3g": r'[[ $* == *"/dev/mapper/"* ]]',  # only the repaired overlay mounts
