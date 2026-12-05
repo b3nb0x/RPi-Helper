@@ -47,6 +47,9 @@ def test_check_sources():
     assert any("verschiedene" in e for e in disks.check_sources([d["sdb"]], d["sdb"]))
     assert any("Speicherkarte" in e for e in disks.check_sources([d["mmcblk0"]], d["sdb"]))
     assert any("formatiert" in e for e in disks.check_sources([d["sdb"]], d["sda"]))
+    # a former defective disk as target: said at once, not only when formatting (VM test)
+    err = disks.check_sources([d["sda"]], d["sdb"], frozenset({d["sdb"]["id"]}))
+    assert len(err) == 1 and "schon einmal als defekt" in err[0]
     # the target must hold all images: 2 x 1 TB do not fit next to... a 2 TB disk
     big = d["sda"] | {"name": "sdx", "size": 1500 * 10**9}
     assert any("alle defekten" in e for e in disks.check_sources([d["sda"], big], d["sdb"]))

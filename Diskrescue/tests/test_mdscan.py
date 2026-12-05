@@ -49,3 +49,17 @@ def test_cli_reads_mapfiles(tmp_path):
     r = subprocess.run([sys.executable, "-I", script, "raid5", "3", f"/dev/x={good}"],
                        capture_output=True, text=True)
     assert r.returncode == 2 and "fehlen" in r.stderr
+
+
+def test_member_still_rebuilding_is_never_used(tmp_path):
+    """VM test: a NAS that died while rebuilding onto a disk ("Recovery Offset")."""
+    good = tmp_path / "a.map"
+    good.write_text("0x0 +\n0x0 0x1000 +\n")
+    script = mdscan.__file__
+    r = subprocess.run([sys.executable, "-I", script, "raid5", "3", f"/dev/x={good}=u1=0",
+                        f"/dev/y={good}=u2=0", f"/dev/z={good}=u3=1"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.split() == ["/dev/x", "/dev/y"]
+    r = subprocess.run([sys.executable, "-I", script, "raid5", "3", f"/dev/x={good}=u1=0",
+                        f"/dev/z={good}=u3=1"], capture_output=True, text=True)
+    assert r.returncode == 2 and "Wiederaufbau" in r.stderr

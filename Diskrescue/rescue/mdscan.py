@@ -1,10 +1,11 @@
 """Which images of a Linux RAID (md) member set to assemble.
 
 Run by scripts/job as root:
-    python3 -I mdscan.py <level> <raid disks> <device>=<mapfile>=<member uuid> ...
+    python3 -I mdscan.py <level> <raid disks> <device>=<mapfile>=<member uuid>=<recovering> ...
 level, raid disks and member uuid come from `mdadm --examine --export` (MD_LEVEL,
 MD_DEVICES, MD_DEV_UUID). The same disk imaged twice (under two by-id names) shares the
-member uuid: only the better image is used.
+member uuid: only the better image is used. recovering=1: the array was rebuilding onto
+this member ("Recovery Offset"), so its data is only partly there: it is never used.
 Prints the devices to assemble, one per line. Exit 2 and a German reason on stderr when
 too few members are there.
 
@@ -31,13 +32,16 @@ def dedupe(members: list[tuple[str, int, str]]) -> dict[str, int]:
     return dict(best.values())
 
 
-def choose(level: str, disks: int, members: dict[str, int]) -> list[str]:
-    """members: {device: missing bytes}. Raises ValueError if the set is not usable."""
+def choose(level: str, disks: int, members: dict[str, int], recovering: int = 0) -> list[str]:
+    """members: {device: missing bytes}, complete members only. Raises ValueError if the set
+    is not usable; recovering = members left out because they were being rebuilt."""
     spare = disks - 1 if level == "raid1" else REDUNDANCY.get(level, 0)
     need = disks - spare
     if len(members) < need:
+        why = (f" {recovering} davon war beim Ausfall noch im Wiederaufbau und ist unvollständig."
+               if recovering else "")
         raise ValueError(f"Für den RAID-Verbund fehlen Platten: {len(members)} von {disks} "
-                         f"kopiert, mindestens {need} nötig.")
+                         f"vollständig kopiert, mindestens {need} nötig.{why}")
     keep = dict(members)
     for dev, bad in sorted(members.items(), key=lambda kv: -kv[1]):
         if bad == 0 or len(keep) <= need:
@@ -58,10 +62,12 @@ def missing_bytes(path: str) -> int:
 
 if __name__ == "__main__":
     level, disks, *pairs = sys.argv[1:]
-    parts = [(p.split("=", 2) + [""])[:3] for p in pairs]
-    members = dedupe([(dev, missing_bytes(mapf), uuid) for dev, mapf, uuid in parts])
+    parts = [(p.split("=", 3) + ["", ""])[:4] for p in pairs]
+    rec = {dev for dev, _, _, r in parts if r == "1"}
+    members = dedupe([(dev, missing_bytes(mapf), uuid) for dev, mapf, uuid, _ in parts])
     try:
-        print("\n".join(choose(level, int(disks), members)))
+        print("\n".join(choose(level, int(disks), {d: m for d, m in members.items()
+                                                    if d not in rec}, len(rec & set(members)))))
     except ValueError as e:
         print(e, file=sys.stderr)
         sys.exit(2)

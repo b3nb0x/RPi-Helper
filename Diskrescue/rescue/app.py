@@ -102,7 +102,7 @@ def index():
         choice=choice,
         srcs=[s for s in srcs if s],
         dst=dst,
-        errors=disks.check_sources(srcs, dst),
+        errors=disks.check_sources(srcs, dst, system.former_sources()),
         hints=disks.raid_hints(srcs, all_disks),
         groups=disks.raid_groups(all_disks),
         state=state,
@@ -141,7 +141,7 @@ def start():
     mode = request.form.get("mode", "auto")
     if mode not in ("auto", "carve", "deleted"):
         abort(400)
-    errors = disks.check_sources(srcs, dst)
+    errors = disks.check_sources(srcs, dst, system.former_sources())
     if errors:
         flash(errors[0])
         return redirect(url_for("index"))
