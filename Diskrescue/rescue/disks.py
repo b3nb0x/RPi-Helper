@@ -127,10 +127,15 @@ def raid_groups(disks: list[dict]) -> list[dict]:
             for g in groups]
 
 
-def check_sources(srcs: list[dict | None], dst: dict | None) -> list[str]:
-    """Why these disks cannot be used together (German, for the page). Empty = fine."""
+def check_sources(srcs: list[dict | None], dst: dict | None,
+                  former: frozenset[str] = frozenset()) -> list[str]:
+    """Why these disks cannot be used together (German, for the page). Empty = fine.
+    former: by-id names of disks once chosen as defective (the helper's list)."""
     if not srcs or not dst:
         return ["Bitte mindestens eine defekte Platte und eine Zielplatte auswählen."]
+    if dst["id"] in former:  # the helper refuses it anyway: say so before "formatieren"
+        return ["Die Zielplatte war schon einmal als defekt gewählt. Zum Schutz wird sie nie "
+                "Zielplatte. Bitte eine andere Zielplatte nehmen."]
     if any(s is None for s in srcs):
         return ["Eine gewählte defekte Platte ist nicht angeschlossen. Bitte neu auswählen."]
     errors = []

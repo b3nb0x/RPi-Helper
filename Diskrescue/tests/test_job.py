@@ -37,7 +37,9 @@ case "$*" in
 esac""",
     "mdadm": r"""
 case "$*" in
-  --examine*) printf 'MD_LEVEL=raid5\nMD_DEVICES=3\nMD_NAME=DiskStation:2\n' ;;
+  --examine*) printf 'MD_LEVEL=raid5\nMD_DEVICES=3\nMD_NAME=DiskStation:2\n'
+    [[ $* != *--export* && " ${FAKE_REC:-} " == *" ${@: -1} "* ]] && echo "Recovery Offset : 8 sectors"
+    printf 'MD_DEV_UUID=%s\n' "${@: -1}" ;;
 esac""",
     "ntfs-3g": r'[[ $* == *"/dev/mapper/"* ]]',  # only the repaired overlay mounts
     "mount": r'[[ $* != *ntfs3* ]]',
@@ -134,3 +136,24 @@ def test_carve_uses_photorec_default_file_types(job):
     assert r.returncode == 0, r.stderr
     rec = [c for c in calls if c.startswith("photorec")]
     assert rec and not any("everything" in c for c in rec)
+
+
+def test_raid_member_still_rebuilding_is_left_out(job):
+    """VM test: the NAS died while rebuilding onto one disk."""
+    r, state, calls, _ = job("auto", "1", "usb-A", "usb-B", "usb-C", FAKE_REC="/dev/loop2p1")
+    assert r.returncode == 0, r.stderr
+    assemble = next(c for c in calls if c.startswith("mdadm --assemble"))
+    assert len(re.findall(r"/dev/mapper/diskrescue-\d+-ovl-", assemble)) == 2
+    tables = [c for c in calls if c.startswith("dmsetup create")]
+    assert not any(" snapshot /dev/loop2p1 " in c for c in tables)
+
+
+def test_carve_again_replaces_the_old_finds(job):
+    job("auto", "1", "usb-A", FAKE_FS="ext4")
+    _, _, _, base = job("auto", "1", "usb-A", FAKE_FS="ext4")
+    old = base / "usb-A" / "Gefunden" / "datei.1"
+    old.mkdir(parents=True)
+    (old / "f0001.jpg").write_text("x")
+    r, state, _, _ = job("carve", "1", "usb-A", FAKE_FS="ext4")
+    assert r.returncode == 0, r.stderr
+    assert not old.exists() and state["files"] == 0

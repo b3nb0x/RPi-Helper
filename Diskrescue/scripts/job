@@ -182,6 +182,7 @@ assemble() { # every array with a member on a selected disk; built from overlays
 	local p uuid ex level disks name out keep md g=0 vg lv devs raid_out=""
 	local -A wanted=()
 	local -a pvs=() members ovls
+	local rec
 	for p in "${!RAID_UUID[@]}"; do
 		if [[ ${RAID_SEL[$p]} == 1 && -n ${RAID_UUID[$p]} ]]; then wanted[${RAID_UUID[$p]}]=1; fi
 	done
@@ -191,7 +192,10 @@ assemble() { # every array with a member on a selected disk; built from overlays
 		for p in "${!RAID_UUID[@]}"; do
 			# member uuid: the same disk imaged under two names must count once
 			if [[ ${RAID_UUID[$p]} == "$uuid" ]]; then
-				members+=("$p=${RAID_MAP[$p]}=$(mdadm --examine --export "$p" | sed -n 's/^MD_DEV_UUID=//p')")
+				# "Recovery Offset": the NAS died while rebuilding onto this disk (VM test)
+				rec=0
+				if mdadm --examine "$p" 2>/dev/null | grep -q 'Recovery Offset'; then rec=1; fi
+				members+=("$p=${RAID_MAP[$p]}=$(mdadm --examine --export "$p" | sed -n 's/^MD_DEV_UUID=//p')=$rec")
 			fi
 		done
 		ex=$(mdadm --examine --export "${members[0]%%=*}")
@@ -373,6 +377,9 @@ carve() { # photorec over every image / assembled RAID → Gefunden/
 	for c in "${CARVE[@]}"; do
 		IFS=$'\t' read -r dev out <<<"$c"
 		mkdir -p "$out/Gefunden"
+		# a new run finds everything again from the same image: drop the old finds, or they
+		# would be there twice and counted twice (VM test)
+		rm -rf "$out/Gefunden"/datei.* "$out/Gefunden"/photorec.* "$out/Gefunden"/report.xml
 		# shortcut: photorec restarts from scratch (its /cmd resume is unreliable)
 		# default file types: "everything" adds formats like dovecot that match zero blocks
 		# (VM test: 13050 false hits on a 1 GB ext4 image)

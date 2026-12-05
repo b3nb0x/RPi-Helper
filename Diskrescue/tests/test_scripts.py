@@ -1,5 +1,6 @@
 """scripts/: syntax, shellcheck, and the helper's safety rules against fake system tools."""
 # SPDX-License-Identifier: Apache-2.0
+import json
 import os
 import shutil
 import subprocess
@@ -96,6 +97,10 @@ def test_start_protects_source(box):
     # remembered under every name of the disk, so format refuses it later
     assert set((root / "var/lib/diskrescue-root/sources").read_text().split()) == {
         "usb-A", "ata-A"}
+    # readable for the page (it warns early), written by root only
+    assert (root / "var/lib/diskrescue-root").stat().st_mode & 0o777 == 0o755
+    # no stale "Fertig" from the last run while the new job starts
+    assert json.loads((root / "run/diskrescue/state.json").read_text())["phase"] == "preparing"
 
 
 def test_start_several_sources(box):

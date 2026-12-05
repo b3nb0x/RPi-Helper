@@ -15,6 +15,7 @@ from . import disks, mapfile
 HELPER = ["sudo", "-n", "/usr/local/lib/diskrescue/helper"]
 BYID = Path("/dev/disk/by-id")
 STATE = Path("/run/diskrescue/state.json")
+SOURCES = Path("/var/lib/diskrescue-root/sources")  # written by the helper only
 CHOICE = Path(os.environ.get("DISKRESCUE_STATE_DIR", "/var/lib/diskrescue")) / "auswahl.json"
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 DEMO = os.environ.get("DISKRESCUE_DEMO", "")
@@ -27,6 +28,14 @@ _smart_cache: dict[str, tuple[float, dict]] = {}
 
 class HelperError(Exception):
     pass
+
+
+def former_sources() -> frozenset[str]:
+    """by-id names of every disk ever chosen as defective (the helper never targets them)."""
+    try:
+        return frozenset(SOURCES.read_text().split())
+    except OSError:
+        return frozenset()
 
 
 def helper(*args: str, timeout: int = 120) -> str:
