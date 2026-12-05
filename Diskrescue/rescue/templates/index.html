@@ -112,7 +112,7 @@
   {% endif %}
   {% endif %}
 
-  {% if dst and not dst.boot and not dst.target and not active %}
+  {% if dst and not dst.boot and not dst.target and not active and dst.id not in former %}
   <form method="post" action="{{ url_for('format_target') }}" class="danger">
     <h3>Zielplatte vorbereiten</h3>
     <p><b>Achtung:</b> Alles auf <b>{{ dst.model }}</b> ({{ dst.size|gb }}) wird gelöscht.

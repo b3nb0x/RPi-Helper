@@ -192,9 +192,10 @@ assemble() { # every array with a member on a selected disk; built from overlays
 		for p in "${!RAID_UUID[@]}"; do
 			# member uuid: the same disk imaged under two names must count once
 			if [[ ${RAID_UUID[$p]} == "$uuid" ]]; then
-				# "Recovery Offset": the NAS died while rebuilding onto this disk (VM test)
+				# "Recovery Offset" (md 1.x): the NAS died while rebuilding onto this disk (VM
+				# test). No pipe: grep -q + pipefail could fail open. 0.90/DDF have no such field.
 				rec=0
-				if mdadm --examine "$p" 2>/dev/null | grep -q 'Recovery Offset'; then rec=1; fi
+				if [[ $(mdadm --examine "$p" 2>/dev/null || true) == *"Recovery Offset"* ]]; then rec=1; fi
 				members+=("$p=${RAID_MAP[$p]}=$(mdadm --examine --export "$p" | sed -n 's/^MD_DEV_UUID=//p')=$rec")
 			fi
 		done
@@ -207,7 +208,9 @@ assemble() { # every array with a member on a selected disk; built from overlays
 		state assembling
 		if ! keep=$(python3 -I "$APP/rescue/mdscan.py" "$level" "$disks" "${members[@]}" \
 			2>"$RUN/mdscan.err"); then
-			MESSAGE="$(head -n1 "$RUN/mdscan.err") Bitte die übrigen Platten anschließen und als defekt dazu wählen."
+			MESSAGE=$(head -n1 "$RUN/mdscan.err")
+			[[ $MESSAGE == *"neu aufgebaut"* ]] ||
+				MESSAGE+=" Bitte die übrigen Platten anschließen und als defekt dazu wählen."
 			INCOMPLETE=1
 			continue
 		fi

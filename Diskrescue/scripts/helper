@@ -164,6 +164,7 @@ cmd_start() {
 	mkdir -p "${SOURCES%/*}"
 	chmod 0755 "${SOURCES%/*}" # root writes it; the page reads it to warn early
 	for src in "${srcs[@]}"; do ids_of "$src"; done >>"$SOURCES"
+	chmod 0644 "$SOURCES"
 	mount_target "$dst"
 	base=$MNT/Diskrescue # one folder per disk (by-id name): a restart resumes
 	mkdir -p "$base"
@@ -185,7 +186,9 @@ cmd_start() {
 	# sandbox: crafted disk content (filesystems, md metadata, names) cannot reach the system
 	# the page must not show the previous run's "Fertig" until the job writes its own state
 	mkdir -p "$ROOT/run/diskrescue"
-	printf '{"phase": "preparing", "mode": "%s"}\n' "$mode" >"$ROOT/run/diskrescue/state.json"
+	printf '{"phase": "preparing", "mode": "%s"}\n' "$mode" >"$ROOT/run/diskrescue/state.tmp"
+	chmod 0644 "$ROOT/run/diskrescue/state.tmp" # atomic: the page polls this file
+	mv -f "$ROOT/run/diskrescue/state.tmp" "$ROOT/run/diskrescue/state.json"
 	systemd-run --unit="$UNIT" --collect --quiet -p ProtectSystem=strict \
 		-p ReadWritePaths="$MNT /run" -p ProtectHome=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
 		"$JOB" "$mode" "$base" "$retries" "${ids[@]}"

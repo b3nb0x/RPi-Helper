@@ -38,10 +38,15 @@ def choose(level: str, disks: int, members: dict[str, int], recovering: int = 0)
     spare = disks - 1 if level == "raid1" else REDUNDANCY.get(level, 0)
     need = disks - spare
     if len(members) < need:
-        why = (f" {recovering} davon war beim Ausfall noch im Wiederaufbau und ist unvollständig."
-               if recovering else "")
+        why = ""
+        if recovering == 1:
+            why = (" 1 weitere Platte wurde beim Ausfall gerade neu aufgebaut und ist "
+                   "nicht brauchbar.")
+        elif recovering:
+            why = (f" {recovering} weitere Platten wurden beim Ausfall gerade neu aufgebaut und "
+                   "sind nicht brauchbar.")
         raise ValueError(f"Für den RAID-Verbund fehlen Platten: {len(members)} von {disks} "
-                         f"vollständig kopiert, mindestens {need} nötig.{why}")
+                         f"brauchbar, mindestens {need} nötig.{why}")
     keep = dict(members)
     for dev, bad in sorted(members.items(), key=lambda kv: -kv[1]):
         if bad == 0 or len(keep) <= need:
@@ -63,11 +68,12 @@ def missing_bytes(path: str) -> int:
 if __name__ == "__main__":
     level, disks, *pairs = sys.argv[1:]
     parts = [(p.split("=", 3) + ["", ""])[:4] for p in pairs]
-    rec = {dev for dev, _, _, r in parts if r == "1"}
-    members = dedupe([(dev, missing_bytes(mapf), uuid) for dev, mapf, uuid, _ in parts])
+    # rebuilding images out first: dedupe must not keep one over a complete copy of the disk
+    good = [(dev, missing_bytes(mapf), uuid) for dev, mapf, uuid, r in parts if r != "1"]
+    rebuilding = {uuid or dev for dev, _, uuid, r in parts if r == "1"}
+    rebuilding -= {uuid or dev for dev, _, uuid in good}
     try:
-        print("\n".join(choose(level, int(disks), {d: m for d, m in members.items()
-                                                    if d not in rec}, len(rec & set(members)))))
+        print("\n".join(choose(level, int(disks), dedupe(good), len(rebuilding))))
     except ValueError as e:
         print(e, file=sys.stderr)
         sys.exit(2)

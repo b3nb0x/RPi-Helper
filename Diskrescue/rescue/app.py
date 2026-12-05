@@ -20,7 +20,7 @@ PHASES = {
     "copying": "Schritt 3 von 3: Dateien werden auf die Zielplatte kopiert",
     "carving": "Schritt 3 von 3: Einzelne Dateien werden aus den Resten gesucht",
     "undeleting": "Gelöschte Dateien mit Namen werden gesucht",
-    "incomplete": "Kopie fertig, aber für den RAID-Verbund fehlen noch Platten",
+    "incomplete": "Kopie fertig, aber der RAID-Verbund lässt sich so noch nicht öffnen",
     "done": "Fertig",
     "failed": "Fehler",
     "stopped": "Angehalten",
@@ -96,13 +96,15 @@ def index():
         d["target"] = disks.target_partition(d)
     srcs, dst, choice = _chosen(all_disks)
     state = system.job_state()
+    former = system.former_sources()
     return render_template(
         "index.html",
         disks=all_disks,
         choice=choice,
         srcs=[s for s in srcs if s],
         dst=dst,
-        errors=disks.check_sources(srcs, dst, system.former_sources()),
+        errors=disks.check_sources(srcs, dst, former),
+        former=former,
         hints=disks.raid_hints(srcs, all_disks),
         groups=disks.raid_groups(all_disks),
         state=state,
