@@ -246,6 +246,15 @@ Ein Test (`tests/test_logsafe.py`) prüft das.
   ([betrieb.md](betrieb.md#https-einrichten)). Auch danach bleiben Einrichtungs-WLAN und
   Reset-Taste unverschlüsselt, und der allererste Aufruf von http://auszugsbox.local kann
   umgelenkt werden, bis der Browser die sichere Adresse kennt (HSTS).
+- **DNS-Token bei der Einrichtung:** Der erste Token geht zwangsläufig noch unverschlüsselt
+  an die Box. Wer ihn mitliest, kann Zertifikate für den Namen ausstellen lassen. Nach der
+  Einrichtung über die sichere Adresse anmelden und dort „Zertifikat holen“ mit einem **neuen
+  Token** wiederholen, den alten beim Anbieter löschen. Beim Ausschalten von HTTPS den Token
+  ebenfalls beim Anbieter löschen.
+- **Umstellung nur durch den Besitzer:** Erst eine Anmeldung über https://&lt;Name&gt; schaltet
+  auf „nur noch verschlüsselt“. Startet HTTPS nicht (Schlüssel kaputt, Port belegt) oder ist das
+  Zertifikat abgelaufen, bleibt bzw. wird die Box wieder per HTTP erreichbar, damit sich
+  niemand aussperrt; die Sicherheitsanzeige steht dann auf Rot.
 - **Erste Einrichtung ohne Passwort:** Bis das Admin-Passwort gesetzt ist, kann jeder im Heimnetz
   den Assistenten öffnen.
 - **Drucker per mDNS-Name:** Die Box merkt sich den Drucker unter seinem Netzwerknamen, nicht

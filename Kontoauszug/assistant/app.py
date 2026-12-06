@@ -411,6 +411,9 @@ def fmt_time(iso):
 # ---------- HTTPS ----------
 
 _tls_cache = {"at": 0.0, "v": None}
+# set by __main__ once the HTTPS server is bound; without it, HTTP is never redirected or
+# restricted (no lockout by a certificate that cannot be served)
+HTTPS_UP = threading.Event()
 
 
 def tls_state():
@@ -447,14 +450,29 @@ def checks():
         except ValueError:
             if host not in HOSTS and host != st["domain"]:  # DNS rebinding guard
                 abort(403)
-        if st["active"] and request.is_secure and host == st["domain"] and not st["verified"]:
-            # a browser reached the box via the certificate's name: from now on HTTPS only
+        if (st["active"] and request.is_secure and host == st["domain"] and not st["verified"]
+                and is_admin()):
+            # the owner, signed in via the certificate's name: from now on HTTPS only.
+            # Not by any request: a device in the LAN could otherwise switch the box over.
             tls.mark_verified(st["domain"])
             _tls_cache["v"] = None
             st = tls_state()
-    if st["verified"] and not request.is_secure and not http_allowed():
+    else:
+        host = ""
+    if st["verified"] and HTTPS_UP.is_set() and not request.is_secure and not http_allowed():
+        target = f"https://{st['domain']}{request.full_path.rstrip('?')}"
+        if request.method in ("GET", "HEAD") and host == st["domain"]:
+            return redirect(target, 302)
         if request.method in ("GET", "HEAD"):
-            return redirect(f"https://{st['domain']}{request.full_path.rstrip('?')}", 302)
+            # auszugsbox.local / IP: the name may not resolve (router rebind protection,
+            # internet down, new address); a page with ways in instead of a dead redirect
+            return msg("Bitte die sichere Adresse benutzen", [
+                "Diese Box nimmt Passwort und PIN nur noch verschlüsselt an.",
+                "Klappt der Link nicht, blockiert oft der Router den Namen (DNS-Rebind-Schutz) "
+                "oder die Internetverbindung fehlt. Dann geht https://<Adresse der Box> mit "
+                "einer Zertifikatswarnung des Browsers, oder die Reset-Taste an der Box "
+                "(10 Sekunden) startet die Einrichtung ohne Verschlüsselung."],
+                links=[(target, "Sichere Seite öffnen")])
         # never accept a form (password, PIN) over plain HTTP once HTTPS works
         return msg("Bitte die sichere Adresse benutzen",
                    f"Diese Box ist jetzt nur noch verschlüsselt erreichbar: https://{st['domain']}",

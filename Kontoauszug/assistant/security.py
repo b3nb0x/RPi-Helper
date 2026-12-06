@@ -3,6 +3,7 @@
 
 import re
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 
 ORDER = {"ok": 0, "info": 0, "note": 0, "warn": 1, "bad": 2}  # "note" = shown, not rated
@@ -127,6 +128,17 @@ def collect(cfg, hotspot, full=True):
 def _web_item():
     from common import tls
     st = tls.status()
+    if st["domain"] and not st["active"]:
+        # set up, but expired or wrong: forms are accepted over HTTP again, so say so loudly
+        return _item("web", "bad", "Diese Weboberfläche", "HTTPS eingerichtet, aber Zertifikat "
+                     "ungültig oder abgelaufen – Verbindung wieder unverschlüsselt",
+                     "Die Erneuerung klappt nicht"
+                     + (f" ({st['last_error']})" if st["last_error"] else "")
+                     + ". Bitte eine Fachperson fragen.")
+    down = tls.down_reason() if st["active"] else ""
+    if down:
+        return _item("web", "bad", "Diese Weboberfläche", "HTTPS startet nicht – Verbindung "
+                     "unverschlüsselt", f"Fehler: {down}. Bitte eine Fachperson fragen.")
     if st["active"] and st["verified"]:
         until = st["not_after"].strftime("%d.%m.%Y")
         if st["days_left"] < tls.WARN_DAYS:
@@ -135,6 +147,11 @@ def _web_item():
                          "Die automatische Erneuerung klappt nicht"
                          + (f" ({st['last_error']})" if st["last_error"] else "")
                          + ". Bitte eine Fachperson fragen.")
+        if st["checked"] is None or (datetime.now(UTC) - st["checked"]).days >= tls.STALE_DAYS:
+            return _item("web", "warn", "Diese Weboberfläche",
+                         f"Verschlüsselt, Zertifikat bis {until}, aber seit Tagen nicht geprüft",
+                         "Die tägliche Erneuerung (auszugsdruck-tls.timer) läuft nicht. "
+                         "Bitte eine Fachperson fragen.")
         return _item("web", "ok", "Diese Weboberfläche",
                      f"Verschlüsselt (HTTPS, https://{st['domain']}, Zertifikat bis {until})")
     if st["active"]:

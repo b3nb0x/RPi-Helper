@@ -10,10 +10,12 @@ a command line or into the environment of anything but lego, and is never logged
 SPDX-License-Identifier: Apache-2.0
 """
 
+import fcntl
 import grp
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -129,11 +131,24 @@ def _lego(cfg, *command):
     else:
         # public resolvers: the home router may not answer for our own TXT records yet
         args += ["--dns.resolvers", "9.9.9.9:53", "--dns.resolvers", "1.1.1.1:53"]
-    r = subprocess.run(args + list(command), env=env, capture_output=True, text=True,
-                       timeout=600, check=False)
-    if r.returncode:
-        last = [ln for ln in (r.stderr or r.stdout).splitlines() if ln.strip()][-1:] or ["?"]
-        raise RuntimeError("Let's Encrypt: " + last[0].replace(cfg["token"], "***")[-240:])
+    # own process group: on timeout lego and its children are killed, not left running
+    proc = subprocess.Popen(args + list(command), env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(timeout=600)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise RuntimeError("Let's Encrypt: keine Antwort nach 10 Minuten") from None
+    if proc.returncode:
+        last = [ln for ln in (stderr or stdout).splitlines() if ln.strip()][-1:] or ["?"]
+        raise RuntimeError("Let's Encrypt: " + redact(last[0], cfg["token"])[-240:])
+
+
+def redact(text, token):
+    for form in {token, urllib.parse.quote(token, safe=""), urllib.parse.quote_plus(token)}:
+        text = text.replace(form, "***")
+    return text
 
 
 def _install_cert(cfg):
@@ -143,14 +158,17 @@ def _install_cert(cfg):
     if not (cert.is_file() and key.is_file()):
         raise RuntimeError("Let's Encrypt: kein Zertifikat erhalten")
     data_c, data_k = cert.read_bytes(), key.read_bytes()
+    pair = data_k + data_c
     try:
-        if (tls.live() / "cert.pem").read_bytes() == data_c:
+        if (tls.live() / "pair.pem").read_bytes() == pair:
             return False
     except OSError:
         pass
     _dir(tls.live(), 0o750, group=True)
-    _write(tls.live() / "key.pem", data_k, 0o640, group=True)
-    _write(tls.live() / "cert.pem", data_c, 0o644)
+    # key and chain in ONE file, one rename: a power cut never leaves a mismatched pair
+    _write(tls.live() / "pair.pem", pair, 0o640, group=True)
+    _write(tls.live() / "cert.pem", data_c, 0o644)  # display only (status page)
+    (tls.live() / "key.pem").unlink(missing_ok=True)  # layout of earlier test builds
     return True
 
 
@@ -168,16 +186,50 @@ def _restart_assistant():
                         "try-restart", SERVICE], capture_output=True, check=False)
 
 
-def _load():
+def _error_state(error):
+    """last_error without a valid config: keep the name the status page already knows."""
     try:
-        cfg = json.loads((privat() / "config.json").read_text())
+        data = json.loads((tls.live() / "state.json").read_text())
     except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    _dir(tls.live(), 0o750, group=True)
+    data.update(last_error=error, checked=datetime.now(UTC).isoformat(timespec="seconds"))
+    _write(tls.live() / "state.json", json.dumps(data), 0o644)
+
+
+def _lock():
+    """Only one setup/renew at a time (setup from the web page, renew from the timer)."""
+    _dir(tls.base(), 0o711)
+    _dir(privat(), 0o700)
+    f = open(privat() / ".lock", "w")  # noqa: SIM115 - held until the process ends
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
         return None
+    return f
+
+
+def _load():
+    """Config dict; None if HTTPS was never set up; raises ValueError if it is broken."""
+    try:
+        text = (privat() / "config.json").read_text()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise ValueError("Einstellungen für HTTPS nicht lesbar") from e
+    try:
+        cfg = json.loads(text)
+    except ValueError as e:
+        raise ValueError("Einstellungen für HTTPS beschädigt") from e
     ok = (isinstance(cfg, dict) and tls.valid_domain(cfg.get("domain"))
           and (cfg.get("provider") in tls.PROVIDERS or _test_provider(cfg.get("provider")))
           and tls.TOKEN_RE.fullmatch(cfg.get("token") or "")
           and tls.EMAIL_RE.fullmatch(cfg.get("email") or ""))
-    return cfg if ok else None
+    if not ok:
+        raise ValueError("Einstellungen für HTTPS ungültig")
+    return cfg
 
 
 def _test_provider(p):
@@ -196,44 +248,69 @@ def setup(domain, provider, email, token):
     if not (Path(LEGO).is_file() or shutil.which(LEGO)):
         return out(False, "Das Programm lego fehlt (Paket lego).")
     cfg = {"domain": domain, "provider": provider, "email": email, "token": token}
-    _dir(tls.base(), 0o711)
-    _dir(privat(), 0o700)
-    _write(privat() / "config.json", json.dumps(cfg), 0o600)
+    lock = _lock()
+    if not lock:
+        return out(False, "Die Einrichtung läuft schon. Bitte einige Minuten warten.")
+    try:
+        old = _load()
+    except ValueError:
+        old = None
     try:
         dyndns_update(provider, domain, token)
         _lego(cfg, "run")
         _install_cert(cfg)
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
         msg = str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}"
-        _state(cfg, msg)
+        if not old:  # a working HTTPS stays untouched by a failed new attempt
+            _state(cfg, msg)
         return out(False, msg)
+    # only now: the new name and token replace the old ones (atomic writes)
+    _write(privat() / "config.json", json.dumps(cfg), 0o600)
     _state(cfg)
     _restart_assistant()
     return out(True)
 
 
+def _fail(error):
+    print(json.dumps({"ok": False, "error": error}))
+    return 1  # the timer unit shows as failed
+
+
 def renew():
-    cfg = _load()
+    try:
+        cfg = _load()
+    except ValueError as e:  # set up, but the config is broken: never a silent "ok"
+        _error_state(str(e))
+        return _fail(str(e))
     if not cfg:
         return out(True)  # HTTPS not set up: nothing to do
-    try:
+    lock = _lock()
+    if not lock:
+        return _fail("Einrichtung läuft gerade")
+    dns_error = ""
+    try:  # the A record is a convenience; DNS-01 does not need it, so renew anyway
         dyndns_update(cfg["provider"], cfg["domain"], cfg["token"])
+    except (OSError, RuntimeError, ValueError) as e:
+        dns_error = ("Adresse beim DNS-Anbieter nicht aktualisiert: "
+                     + (str(e) if isinstance(e, RuntimeError) else type(e).__name__))
+    try:
         _lego(cfg, "renew", "--days", str(tls.RENEW_DAYS))
         changed = _install_cert(cfg)
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
         msg = str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}"
         _state(cfg, msg)
-        print(json.dumps({"ok": False, "error": msg}))
-        return 1  # the timer unit shows as failed
-    _state(cfg)
+        return _fail(msg)
+    _state(cfg, dns_error)
     if changed:
         _restart_assistant()
-    return out(True)
+    return _fail(dns_error) if dns_error else out(True)
 
 
 def off():
     shutil.rmtree(tls.base(), ignore_errors=True)
     _restart_assistant()
+    if tls.base().exists():
+        return out(False, "Nicht alle HTTPS-Dateien ließen sich löschen.")
     return out(True)
 
 

@@ -13,6 +13,7 @@ That directory is not inside /etc/auszugsdruck, which the service user can write
 import json
 import os
 import re
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,6 +35,7 @@ TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/=:-]{8,300}")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,63}")
 RENEW_DAYS = 30   # lego renews when fewer days are left
 WARN_DAYS = 14    # status page warns below this
+STALE_DAYS = 3    # the daily renewal timer has not run for this long: warn
 
 
 def base():
@@ -54,10 +56,11 @@ def valid_domain(d):
 
 
 def status(now=None):
-    """{domain, provider, active, verified, not_after, days_left, last_error}.
-    active: certificate and key present, for the configured name, not expired."""
+    """{domain, provider, active, verified, not_after, days_left, last_error, checked}.
+    active: certificate and key (live/pair.pem) present, for the configured name, not expired.
+    domain set but not active: HTTPS was set up and is broken (expired, wrong name)."""
     st = {"domain": "", "provider": "", "active": False, "verified": False, "not_after": None,
-          "days_left": None, "last_error": ""}
+          "days_left": None, "last_error": "", "checked": None}
     try:
         data = json.loads((live() / "state.json").read_text())
     except (OSError, ValueError):
@@ -68,6 +71,10 @@ def status(now=None):
     st["provider"] = data.get("provider") if data.get("provider") in PROVIDERS else ""
     st["last_error"] = str(data.get("last_error") or "")[:300]
     try:
+        st["checked"] = datetime.fromisoformat(data["checked"])
+    except (KeyError, TypeError, ValueError):
+        pass
+    try:
         cert = x509.load_pem_x509_certificate((live() / "cert.pem").read_bytes())
         names = cert.extensions.get_extension_for_class(
             x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
@@ -76,7 +83,7 @@ def status(now=None):
         return st
     now = now or datetime.now(UTC)
     st["not_after"], st["days_left"] = not_after, (not_after - now).days
-    st["active"] = (st["domain"] in names and (live() / "key.pem").is_file() and not_after > now)
+    st["active"] = (st["domain"] in names and (live() / "pair.pem").is_file() and not_after > now)
     if st["active"]:
         try:
             st["verified"] = verified_path().read_text().strip() == st["domain"]
@@ -88,10 +95,38 @@ def status(now=None):
 def mark_verified(domain):
     p = verified_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(".tls-verified.tmp")
-    tmp.write_text(domain + "\n")
-    os.replace(tmp, p)
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".tls-verified")  # parallel requests
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(domain + "\n")
+        os.replace(tmp, p)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def clear_verified():
     verified_path().unlink(missing_ok=True)
+
+
+def down_path():
+    """Written by the assistant when it has a certificate but could not start HTTPS."""
+    return paths.STATE_DIR / "tls-down"
+
+
+def mark_down(reason):
+    try:
+        if reason:
+            down_path().parent.mkdir(parents=True, exist_ok=True)
+            down_path().write_text(str(reason)[:100] + "\n")
+        else:
+            down_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def down_reason():
+    try:
+        return down_path().read_text().strip()
+    except OSError:
+        return ""

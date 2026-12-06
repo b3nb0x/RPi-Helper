@@ -25,7 +25,7 @@
 {% if tls.active %}
 <p>Zertifikat für <strong>{{ tls.domain }}</strong> von Let's Encrypt, gültig bis {{ tls.not_after.strftime("%d.%m.%Y") }}. Es wird automatisch erneuert.{% if not tls.verified %} Öffnen Sie einmal <a href="https://{{ tls.domain }}/admin">https://{{ tls.domain }}</a>.{% endif %}</p>
 {% if tls.last_error %}<p class="error" role="alert">Letzte Erneuerung: {{ tls.last_error }}</p>{% endif %}
-{{ action("https-aus", "HTTPS ausschalten", "Zurück zu http://auszugsbox.local (unverschlüsselt).") }}
+{{ action("https-aus", "HTTPS ausschalten", "Zurück zu http://auszugsbox.local (unverschlüsselt). Löschen Sie danach den Token beim DNS-Anbieter.") }}
 {% else %}
 <p>Mit HTTPS kann im Heimnetz niemand PIN und Passwort mitlesen. Die Box braucht dafür einen eigenen Namen im Internet, zum Beispiel kostenlos bei <a href="https://desec.io">deSEC</a> (meier.dedyn.io) oder <a href="https://www.duckdns.org">DuckDNS</a>, und den Zugangsschlüssel (Token) dieses Anbieters. Die Box holt damit ein kostenloses Zertifikat von Let's Encrypt; sie ist aus dem Internet weiter nicht erreichbar. Anleitung: docs/betrieb.md, Abschnitt HTTPS.</p>
 {% if tls.last_error %}<p class="error" role="alert">Letzter Versuch: {{ tls.last_error }}</p>{% endif %}

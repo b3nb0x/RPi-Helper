@@ -116,6 +116,16 @@ Der Token liegt nur auf der Box (`/etc/auszugsdruck-tls/privat`, nur root). Er e
 an den DNS-Einträgen dieses Namens. Legen Sie bei Anbietern mit mehreren Domains einen Token nur
 für diesen Namen an.
 
+**Token austauschen (empfohlen):** Bei der ersten Einrichtung geht der Token noch
+unverschlüsselt durchs Heimnetz. Melden Sie sich danach über https://&lt;Ihr Name&gt;/admin an,
+legen Sie beim Anbieter einen neuen Token an, drücken Sie mit ihm erneut „Zertifikat holen“ und
+löschen Sie den alten. Scheitert ein neuer Versuch, bleibt das bisherige Zertifikat in Betrieb.
+
+**Klappt gar nichts mehr?** Startet HTTPS nicht oder ist das Zertifikat abgelaufen, nimmt die
+Box wieder unverschlüsselte Verbindungen an (Sicherheitsanzeige rot). Unter
+http://auszugsbox.local zeigt sie sonst eine Seite mit der sicheren Adresse; ohne funktionierenden
+Namen geht https://&lt;Adresse der Box&gt; mit Zertifikatswarnung, oder die Reset-Taste.
+
 ## Wo liegen die Dateien?
 
 | Pfad | Inhalt |

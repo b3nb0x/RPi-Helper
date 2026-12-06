@@ -28,7 +28,7 @@ def make_cert(names=(DOMAIN,), days=60):
             .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, names[0])]))
             .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test CA")]))
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_before(now - datetime.timedelta(days=max(1, 1 - days)))
             .not_valid_after(now + datetime.timedelta(days=days))
             .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), False)
             .sign(key, hashes.SHA256()))
@@ -37,21 +37,24 @@ def make_cert(names=(DOMAIN,), days=60):
                               serialization.NoEncryption()))
 
 
-def install(domain=DOMAIN, days=60, names=None, error=""):
+def install(domain=DOMAIN, days=60, names=None, error="", checked=None):
+    checked = checked or datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
     live = tls.live()
     live.mkdir(parents=True, exist_ok=True)
     c, k = make_cert(names or (domain,), days)
     (live / "cert.pem").write_bytes(c)
-    (live / "key.pem").write_bytes(k)
+    (live / "pair.pem").write_bytes(k + c)
     (live / "state.json").write_text(json.dumps({"domain": domain, "provider": "desec",
-                                                 "last_error": error}))
+                                                 "last_error": error, "checked": checked}))
     appmod._tls_cache["v"] = None
 
 
 @pytest.fixture(autouse=True)
 def frisch():
     appmod._tls_cache["v"] = None
+    appmod.HTTPS_UP.set()  # Normalfall im Test: der HTTPS-Server laeuft
     yield
+    appmod.HTTPS_UP.clear()
     appmod._tls_cache["v"] = None
 
 
@@ -59,7 +62,7 @@ def frisch():
 
 def test_ohne_zertifikat_inaktiv():
     assert tls.status() == {"domain": "", "provider": "", "active": False, "verified": False,
-                            "not_after": None, "days_left": None, "last_error": ""}
+                            "not_after": None, "days_left": None, "last_error": "", "checked": None}
 
 
 def test_gueltiges_zertifikat_aktiv_aber_noch_nicht_bestaetigt():
@@ -93,19 +96,50 @@ def test_ohne_https_bleibt_alles_wie_bisher():
     assert r.status_code == 200 and "Strict-Transport-Security" not in r.headers
 
 
-def test_erster_https_aufruf_bestaetigt_und_ab_dann_nur_noch_https():
+def test_erst_die_anmeldung_ueber_https_bestaetigt_dann_nur_noch_https():
     write_config()
     install()
     assert client().get("/").status_code == 200        # noch nicht bestätigt: HTTP geht
-    r = https_client().get("/")
+    c = https_client()
+    r = c.get("/")
     assert r.status_code == 200
     assert r.headers["Strict-Transport-Security"] == "max-age=31536000"
+    assert not tls.status()["verified"]                 # Aufruf ohne Anmeldung zählt nicht
+    login(c)
+    c.get("/admin")
     assert tls.status()["verified"]
-    r = client().get("/admin?x=1")
+    # http://<name>: direkt umleiten
+    r = client(base=f"http://{DOMAIN}").get("/admin?x=1")
     assert r.status_code == 302 and r.headers["Location"] == f"https://{DOMAIN}/admin?x=1"
+    # auszugsbox.local oder IP: Hinweisseite statt blinder Umleitung (Name löst evtl. nicht auf)
+    for base in ("http://auszugsbox.local", "http://192.168.178.30"):
+        r = client(base=base).get("/admin")
+        html = r.get_data(as_text=True)
+        assert r.status_code == 200 and f"https://{DOMAIN}/admin" in html and "Reset-Taste" in html
+        assert 'name="pw"' not in html
     # Formulare (Passwort, PIN) nie mehr über HTTP
     r = client().post("/admin", data={"pw": "geheim-123"})
     assert r.status_code == 403 and f"https://{DOMAIN}" in r.get_data(as_text=True)
+
+
+def test_fremder_https_aufruf_ohne_anmeldung_sperrt_niemanden_aus():
+    write_config()
+    install()
+    for base in (f"https://{DOMAIN}", "https://192.168.178.30"):
+        client(base=base).get("/")
+        client(base=base).get("/admin")
+    assert not tls.status()["verified"]
+    assert client().get("/admin").status_code == 200
+
+
+def test_ohne_laufenden_https_server_keine_umleitung():
+    write_config()
+    install()
+    tls.mark_verified(DOMAIN)
+    appmod.HTTPS_UP.clear()  # z. B. Schlüssel kaputt oder Port belegt
+    r = client(base=f"http://{DOMAIN}").get("/admin")
+    assert r.status_code == 200 and 'name="pw"' in r.get_data(as_text=True)
+    assert login(client()).status_code in (200, 302)
 
 
 def test_session_cookie_ueber_https_mit_secure():
@@ -134,7 +168,7 @@ def test_hotspot_und_reset_taste_bleiben_per_http_erreichbar(hotspot):  # noqa: 
     r = client().get("/")
     assert not (r.status_code == 302 and r.headers["Location"].startswith("https://"))
     set_flag("admin")  # vom Admin gestartet: weiter nur HTTPS
-    r = client().get("/")
+    r = client(base=f"http://{DOMAIN}").get("/")
     assert r.status_code == 302 and r.headers["Location"].startswith(f"https://{DOMAIN}")
 
 
@@ -142,7 +176,7 @@ def test_admin_holt_zertifikat_token_nur_per_stdin(monkeypatch):
     write_config()
     calls = []
 
-    def run(action, arg=None, psk=None, timeout=120):
+    def run(action, arg=None, psk=None, timeout=120, lock=None):
         calls.append((action, arg, psk, timeout))
         return '{"ok": true, "error": ""}\n'
 
@@ -194,6 +228,16 @@ def test_sicherheitsampel():
     tls.mark_verified(DOMAIN)
     i = item()
     assert i["level"] == "warn" and "rate limited" in i["todo"]
+    # eingerichtet, aber abgelaufen: rot, nicht still zurück auf "unverschlüsselt"
+    install(days=-2, error="Let's Encrypt: timeout")
+    i = item()
+    assert i["level"] == "bad" and "timeout" in i["todo"]
+    # Erneuerung läuft seit Tagen nicht (Timer steht)
+    alt = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=5)).isoformat()
+    install(checked=alt)
+    tls.mark_verified(DOMAIN)
+    i = item()
+    assert i["level"] == "warn" and "geprüft" in i["text"]
 
 
 def test_https_server_nur_mit_zertifikat():
@@ -204,6 +248,13 @@ def test_https_server_nur_mit_zertifikat():
     install()
     srv = https_server(app, 8443)
     assert srv is not None and srv.ssl_adapter is not None
+    # Schlüssel passt nicht zum Zertifikat: Fehler sofort, nicht erst im Thread
+    c, _ = make_cert()
+    _, k = make_cert()
+    (tls.live() / "pair.pem").write_bytes(k + c)
+    import ssl
+    with pytest.raises(ssl.SSLError):
+        https_server(app, 8443)
 
 
 # ---------- root part ----------
@@ -242,7 +293,7 @@ def test_root_teil_mit_falschem_lego(tmp_path):
     res = json.loads(r.stdout)
     assert not res["ok"] and "unauthorized" in res["error"]
     privat = tls.base() / "privat"
-    assert oct((privat / "config.json").stat().st_mode & 0o777) == "0o600"
+    assert not (privat / "config.json").exists()  # erst nach Erfolg übernommen
     assert oct(privat.stat().st_mode & 0o777) == "0o700"
     args = (privat / "args").read_text()
     assert TOKEN not in args and "--dns cloudflare" in args and f"--domains {DOMAIN}" in args
@@ -251,6 +302,100 @@ def test_root_teil_mit_falschem_lego(tmp_path):
     assert env_["CLOUDFLARE_DNS_API_TOKEN"] == TOKEN and "LD_PRELOAD" not in env_
     state = json.loads((tls.live() / "state.json").read_text())
     assert "unauthorized" in state["last_error"] and TOKEN not in json.dumps(state)
+
+
+def fake_lego(tmp_path, domain=DOMAIN, fail=False):
+    c, k = make_cert((domain,))
+    (tmp_path / "c.crt").write_bytes(c)
+    (tmp_path / "k.key").write_bytes(k)
+    lego = tmp_path / "lego"
+    body = ("echo 'acme: error: 429 rateLimited' >&2; exit 1" if fail else
+            f'd="$HOME/lego/certificates"; mkdir -p "$d"; cp {tmp_path}/c.crt "$d/{domain}.crt";'
+            f' cp {tmp_path}/k.key "$d/{domain}.key"')
+    lego.write_text("#!/bin/sh\n" + body + "\n")
+    lego.chmod(0o755)
+    return str(lego), c, k
+
+
+def test_einrichtung_erfolgreich_paar_atomar_und_rechte(tmp_path):
+    lego, c, k = fake_lego(tmp_path)
+    r = tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego)
+    assert json.loads(r.stdout)["ok"], r.stdout + r.stderr
+    live, privat = tls.live(), tls.base() / "privat"
+    assert (live / "pair.pem").read_bytes() == k + c
+    assert oct((live / "pair.pem").stat().st_mode & 0o777) == "0o640"
+    assert oct(live.stat().st_mode & 0o777) == "0o750"
+    assert oct((privat / "config.json").stat().st_mode & 0o777) == "0o600"
+    assert tls.status()["active"]
+
+
+def test_gescheiterte_zweite_einrichtung_laesst_https_stehen(tmp_path):
+    lego, _, _ = fake_lego(tmp_path)
+    tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego)
+    privat = tls.base() / "privat"
+    vorher = ((privat / "config.json").read_text(), (tls.live() / "state.json").read_text())
+    bad = tmp_path / "neu"
+    bad.mkdir()
+    lego2, _, _ = fake_lego(bad, "neu.dedyn.io", fail=True)
+    r = tls_root("setup", "neu.dedyn.io", "cloudflare", "a@b.de", stdin=TOKEN + "x",
+                 AUSZUGSDRUCK_LEGO=lego2)
+    assert "rateLimited" in json.loads(r.stdout)["error"]
+    assert ((privat / "config.json").read_text(), (tls.live() / "state.json").read_text()) == vorher
+    st = tls.status()
+    assert st["active"] and st["domain"] == DOMAIN
+
+
+def test_einrichtung_laeuft_nur_einmal_gleichzeitig(tmp_path):
+    import fcntl
+    privat = tls.base() / "privat"
+    privat.mkdir(parents=True)
+    with open(privat / ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        lego, _, _ = fake_lego(tmp_path)
+        r = tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego)
+    assert "läuft schon" in json.loads(r.stdout)["error"]
+
+
+def test_renew_mit_kaputter_konfiguration_meldet_fehler():
+    privat = tls.base() / "privat"
+    privat.mkdir(parents=True)
+    (privat / "config.json").write_text("{kaputt")
+    r = tls_root("renew")
+    assert r.returncode == 1 and not json.loads(r.stdout)["ok"]
+    assert json.loads((tls.live() / "state.json").read_text())["last_error"]
+
+
+def test_renew_erneuert_auch_wenn_dyndns_scheitert(monkeypatch):
+    sys.path.insert(0, str(REPO / "scripts"))
+    import tls_root as tr
+    cfg = {"domain": DOMAIN, "provider": "desec", "email": "a@b.de", "token": TOKEN}
+    monkeypatch.setattr(tr, "_load", lambda: cfg)
+    monkeypatch.setattr(tr, "dyndns_update", lambda *a: (_ for _ in ()).throw(OSError("weg")))
+    gerufen = []
+    monkeypatch.setattr(tr, "_lego", lambda c, *cmd: gerufen.append(cmd))
+    monkeypatch.setattr(tr, "_install_cert", lambda c: False)
+    assert tr.renew() == 1
+    assert gerufen and gerufen[0][0] == "renew"
+    assert "DNS" in json.loads((tls.live() / "state.json").read_text())["last_error"]
+
+
+def test_token_auch_url_kodiert_geschwaerzt(tmp_path):
+    tok = "tok+ABC/def=123456"
+    lego = tmp_path / "lego"
+    lego.write_text("#!/bin/sh\n"
+                    "echo 'error https://x/?token=tok%2BABC%2Fdef%3D123456' >&2\nexit 1\n")
+    lego.chmod(0o755)
+    r = tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=tok, AUSZUGSDRUCK_LEGO=str(lego))
+    assert "tok%2B" not in r.stdout and tok not in r.stdout
+
+
+def test_ausschalten_meldet_reste(monkeypatch, capsys):
+    sys.path.insert(0, str(REPO / "scripts"))
+    import tls_root as tr
+    (tls.base() / "privat").mkdir(parents=True)
+    monkeypatch.setattr(tr.shutil, "rmtree", lambda *a, **k: None)
+    tr.off()
+    assert not json.loads(capsys.readouterr().out)["ok"]
 
 
 def test_renew_ohne_einrichtung_tut_nichts():
