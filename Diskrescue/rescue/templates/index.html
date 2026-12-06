@@ -3,6 +3,7 @@
 {% set fsname = {"linux_raid_member": "RAID-Teil", "LVM2_member": "LVM-Teil", "isw_raid_member": "Onboard-RAID", "ddf_raid_member": "Onboard-RAID", "apfs": "Apple (APFS)", "hfsplus": "Apple (HFS+)"} %}
 {% block content %}
 {% if power %}<p class="flash warn" role="alert">{{ power }}</p>{% endif %}
+{% if elsewhere %}<p class="flash warn" role="alert">Die Box wird gerade von einem anderen Gerät bedient. Hier können Sie nur zusehen.</p>{% endif %}
 {% set src_ids = srcs|map(attribute="id")|list %}
 
 {% if state.phase != "idle" %}

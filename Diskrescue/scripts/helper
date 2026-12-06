@@ -29,7 +29,11 @@ MAXSRC=8
 KEEP_FS=" linux_raid_member isw_raid_member ddf_raid_member LVM2_member apfs hfsplus hfs btrfs xfs zfs_member bcache crypto_LUKS BitLocker "
 
 die() { echo "helper: $2" >&2; exit "$1"; }
-job_active() { systemctl is-active --quiet "$UNIT"; }
+job_active() { # anything but inactive/failed: "deactivating" (cleanup) still counts
+	local s
+	s=$(systemctl is-active "$UNIT" 2>/dev/null) || true
+	[[ -n $s && $s != inactive && $s != failed ]]
+}
 
 boot_disk() { lsblk -no PKNAME "$(findmnt -no SOURCE /)" | head -n1; }
 
@@ -91,6 +95,8 @@ mount_target() { # largest exfat/ntfs/ext4 partition of the disk → $MNT, read-
 cmd_smart() {
 	local dev out
 	dev=$(resolve "$1")
+	# a dying source disk must not be polled while ddrescue reads it
+	job_active && die 75 "Eine Rettung läuft gerade."
 	out=$(smartctl -j -a "$dev" 2>/dev/null || true) # exit code is a bit mask, not an error
 	if [[ $out != *'"smart_status"'* ]]; then # most USB-SATA bridges need -d sat
 		out=$(smartctl -j -a -d sat "$dev" 2>/dev/null || true)
@@ -183,7 +189,9 @@ cmd_start() {
 	done
 	avail=$(df -B1 --output=avail "$MNT" | tail -n1 | tr -d ' ')
 	((avail >= need + 4 * GIB)) || die 65 "Zu wenig freier Platz auf der Zielplatte."
-	# sandbox: crafted disk content (filesystems, md metadata, names) cannot reach the system
+	# sandbox: limits what crafted disk content (filesystems, md metadata, names) can do. The
+	# job still runs as root with the device and mount capabilities it needs (losetup, dm, md,
+	# mount, modprobe for raid456) - a parser exploit in photorec/ntfs-3g is not fully contained.
 	# the page must not show the previous run's "Fertig" until the job writes its own state
 	mkdir -p "$ROOT/run/diskrescue"
 	printf '{"phase": "preparing", "mode": "%s"}\n' "$mode" >"$ROOT/run/diskrescue/state.tmp"
@@ -191,6 +199,8 @@ cmd_start() {
 	mv -f "$ROOT/run/diskrescue/state.tmp" "$ROOT/run/diskrescue/state.json"
 	systemd-run --unit="$UNIT" --collect --quiet -p ProtectSystem=strict \
 		-p ReadWritePaths="$MNT /run" -p ProtectHome=yes -p PrivateNetwork=yes -p PrivateTmp=yes \
+		-p NoNewPrivileges=yes -p RestrictSUIDSGID=yes -p ProtectControlGroups=yes \
+		-p ProtectClock=yes -p ProtectHostname=yes -p LockPersonality=yes -p RestrictRealtime=yes \
 		"$JOB" "$mode" "$base" "$retries" "${ids[@]}"
 }
 

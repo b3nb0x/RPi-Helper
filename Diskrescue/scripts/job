@@ -31,6 +31,9 @@ WORK=$BASE/.arbeit # overlay files, deleted at the end
 COW_MEMBER=256M COW_REPAIR=4G
 OUT=$BASE/${SRCS[0]} # result folder shown on the page
 FILES=0 MEMBER=0 MAPNOW="" MESSAGE="" N=0 INCOMPLETE=0
+note() { # collect every problem: a later one must not hide an earlier one
+	[[ " $MESSAGE " == *" $1 "* ]] || MESSAGE="${MESSAGE:+$MESSAGE }$1"
+}
 TAG=diskrescue-$$ # unique dm/md names: leftovers of a killed run cannot block this one
 REP_DM="" REP_LOOP="" # the one repair overlay that exists at a time
 LOOPS=() DMS=() MDS=() VGS=()
@@ -91,14 +94,14 @@ image_all() { # pass 1 skips the hard areas on every disk, so a usable set exist
 			MAPNOW=$BASE/$id/abbild.map
 			mkdir -p "$BASE/$id"
 			if ! blockdev --setro "$dev"; then # unplugged since the start: skip, never write
-				MESSAGE="Platte $MEMBER ist nicht mehr angeschlossen."
+				note "Platte $MEMBER ist nicht mehr angeschlossen."
 				continue
 			fi
 			state imaging
 			if [[ $pass == fast ]]; then args=(-d -n); else args=(-d "-r$RETRIES"); fi
 			# a disk that dies is skipped: with RAID the others may still be enough
 			ddrescue "${args[@]}" "$dev" "$BASE/$id/abbild.img" "$MAPNOW" >/dev/null ||
-				MESSAGE="Platte $MEMBER konnte nicht vollständig gelesen werden."
+				note "Platte $MEMBER konnte nicht vollständig gelesen werden."
 		done
 	done
 	MAPNOW=""
@@ -150,7 +153,7 @@ open_image() { # image selected(0|1): read-only loop; sort its partitions into V
 			RAID_SEL[$p]=$sel ;;
 		isw_raid_member | ddf_raid_member)
 			raid=1
-			MESSAGE="Onboard-RAID (Intel/DDF) setzt die Box nicht zusammen. Die Kopien bleiben erhalten." ;;
+			note "Onboard-RAID (Intel/DDF) setzt die Box nicht zusammen. Die Kopien bleiben erhalten." ;;
 		*)
 			if ((sel)); then
 				VOLS+=("$p"$'\t'"$BASE/$id"$'\t'"Partition-$n"$'\t'"${fs:--}"$'\t'-)
@@ -208,16 +211,17 @@ assemble() { # every array with a member on a selected disk; built from overlays
 		state assembling
 		if ! keep=$(python3 -I "$APP/rescue/mdscan.py" "$level" "$disks" "${members[@]}" \
 			2>"$RUN/mdscan.err"); then
-			MESSAGE=$(head -n1 "$RUN/mdscan.err")
-			[[ $MESSAGE == *"neu aufgebaut"* ]] ||
-				MESSAGE+=" Bitte die übrigen Platten anschließen und als defekt dazu wählen."
+			m=$(head -n1 "$RUN/mdscan.err")
+			[[ $m == *"neu aufgebaut"* ]] ||
+				m+=" Bitte die übrigen Platten anschließen und als defekt dazu wählen."
+			note "$m"
 			INCOMPLETE=1
 			continue
 		fi
 		ovls=()
 		while read -r p; do
 			if ! overlay "$p" "$COW_MEMBER"; then
-				MESSAGE="Der RAID-Verbund konnte nicht geöffnet werden."
+				note "Der RAID-Verbund konnte nicht geöffnet werden."
 				continue 2
 			fi
 			ovls+=("$REPLY")
@@ -227,13 +231,13 @@ assemble() { # every array with a member on a selected disk; built from overlays
 		if ! mdadm --assemble --readonly --run "$md" "${ovls[@]}" >/dev/null 2>&1; then
 			mdadm --stop "$md" >/dev/null 2>&1 || true
 			if ! mdadm --assemble --readonly --run --force "$md" "${ovls[@]}" >/dev/null 2>&1; then
-				MESSAGE="Der RAID-Verbund konnte nicht zusammengesetzt werden."
+				note "Der RAID-Verbund konnte nicht zusammengesetzt werden."
 				continue
 			fi
 		fi
 		MDS+=("$md")
 		if ((${#ovls[@]} < disks)); then
-			MESSAGE="Im RAID-Verbund fehlt eine Platte. Er wurde trotzdem zusammengesetzt."
+			note "Im RAID-Verbund fehlt eine Platte. Er wurde trotzdem zusammengesetzt."
 		fi
 		if [[ $(fstype "$md") == LVM2_member ]]; then
 			pvs+=("$md")
@@ -282,7 +286,7 @@ try_mount() { # device dir fstype hint: read-only, without journal replay
 	xfs) mount -t xfs -o ro,norecovery,nosuid,nodev,noexec "$dev" "$dir" ;;
 	vfat | exfat | hfsplus | iso9660 | udf) mount -t "$fs" -o ro,nosuid,nodev,noexec "$dev" "$dir" ;;
 	crypto_LUKS | BitLocker)
-		MESSAGE="Ein Teil der Platte ist verschlüsselt. Ohne Passwort kann die Box ihn nicht öffnen."
+		note "Ein Teil der Platte ist verschlüsselt. Ohne Passwort kann die Box ihn nicht öffnen."
 		return 1 ;;
 	*) return 1 ;;
 	esac
@@ -334,6 +338,7 @@ copy_from() { # mounted dir, destination; rsync goes on past read errors
 		exit 1
 	fi
 	((rc == 0 || rc == 23 || rc == 24)) || return "$rc" # 23/24: some files unreadable/vanished
+	((rc == 0)) || note "Einige Dateien von ${dest##*/} konnten nicht gelesen werden."
 	FILES=$((FILES + $(find "$dest" -type f | wc -l)))
 }
 
@@ -352,6 +357,8 @@ read_volumes() { # VOLS → Dateien/ (repaired: Dateien-repariert/); a backup= l
 		elif repair "$dev" "$dir" "$fs" "$hint"; then
 			copy_from "$dir" "$out/Dateien-repariert/$name"
 			ok=1
+		elif [[ $hint != backup=* && $hint != alt=* ]]; then
+			note "Der Teil $name ließ sich nicht öffnen."
 		fi
 		if mountpoint -q "$dir"; then umount "$dir" || umount -l "$dir" || true; fi
 		drop_repair
@@ -365,12 +372,17 @@ find_lost() { # partition table gone (the classic case): look for headers in the
 	for c in "${CARVE[@]}"; do
 		IFS=$'\t' read -r img out <<<"$c"
 		[[ -f $img ]] || continue # assembled RAIDs: nothing lost to look for
+		# into a variable first: < <(...) would hide a crash of the scanner
+		if ! found=$(python3 -I "$APP/rescue/fsscan.py" "$img"); then
+			note "Die Suche nach verlorenen Partitionen ist abgebrochen."
+		fi
 		while read -r start size fs hint; do
+			[[ -n $start ]] || continue
 			p=$(losetup -r --show -f -o "$start" --sizelimit "$size" "$img")
 			LOOPS+=("$p")
 			n=$((n + 1))
 			VOLS+=("$p"$'\t'"$out"$'\t'"Gefunden-$n"$'\t'"$fs"$'\t'"$hint")
-		done < <(python3 -I "$APP/rescue/fsscan.py" "$img")
+		done <<<"$found"
 	done
 }
 

@@ -1,11 +1,14 @@
 """Web page on port 80: disks, choice of "defekt" (one or more) and "Ziel", start/stop."""
 # SPDX-License-Identifier: Apache-2.0
+import hmac
 import ipaddress
 import os
 import secrets
+import threading
+import time
 from urllib.parse import urlsplit
 
-from flask import Flask, abort, flash, jsonify, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
 
 from . import disks, system
 
@@ -29,6 +32,38 @@ PHASES = {
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("DISKRESCUE_SECRET") or secrets.token_hex(32)
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
+
+# The box has no password (it is meant to be plugged in and used). So the first browser that
+# acts owns it: everyone else on the LAN - curl included - may look, but not start, stop or
+# format. The claim lives in memory: rebooting the box (physical presence) releases it, and
+# so does CLAIM_IDLE without activity, but never while a rescue is running.
+CLAIM: dict = {}
+CLAIM_IDLE = 30 * 60
+_claim_lock = threading.Lock()
+BUSY_ELSEWHERE = ("Die Box wird gerade von einem anderen Gerät bedient. Dort weitermachen, "
+                  "oder die Box neu starten (Netzteil kurz ziehen); eine laufende Rettung macht "
+                  "danach mit „Weitermachen“ weiter.")
+
+
+def _mine() -> bool:
+    tok = session.get("claim")
+    return bool(CLAIM) and isinstance(tok, str) and hmac.compare_digest(tok, CLAIM["token"])
+
+
+def claim() -> bool:
+    """Claim the box for this browser, or refresh its claim. False: someone else has it."""
+    with _claim_lock:
+        now = time.monotonic()
+        if _mine():
+            CLAIM["seen"] = now
+            return True
+        if CLAIM and (now - CLAIM["seen"] < CLAIM_IDLE or system.job_active()):
+            return False
+        CLAIM.clear()
+        CLAIM.update(token=secrets.token_urlsafe(24), seen=now)
+        session["claim"] = CLAIM["token"]
+        return True
 
 
 def gb(n: int) -> str:
@@ -67,6 +102,21 @@ def same_origin():
         sender = request.headers.get("Origin") or request.headers.get("Referer") or ""
         if _hostname(urlsplit(sender).netloc) != host:
             abort(403)
+        if not claim():
+            return render_template("besetzt.html", message=BUSY_ELSEWHERE), 403
+    return None
+
+
+@app.after_request
+def security_headers(resp):
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    resp.headers.setdefault("Content-Security-Policy",
+                            "default-src 'self'; img-src 'self' data:; style-src 'self' "
+                            "'unsafe-inline'; script-src 'self'; "
+                            "frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+    return resp
 
 
 def _by_id_name(all_disks: list[dict], disk_id: str | None) -> dict | None:
@@ -111,6 +161,7 @@ def index():
         phase_text=phase_text(state),
         active=system.job_active(),
         power=system.power_warning(),
+        elsewhere=bool(CLAIM) and not _mine(),
     )
 
 

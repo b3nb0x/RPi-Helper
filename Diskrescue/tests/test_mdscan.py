@@ -68,3 +68,12 @@ def test_member_still_rebuilding_is_never_used(tmp_path):
                         f"/dev/z1={good}=u3=1", f"/dev/z2={good}=u3=0"],
                        capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.split() == ["/dev/x", "/dev/z2"]
+
+
+def test_unreadable_mapfile_is_not_complete(tmp_path):
+    """Audit finding: only a missing mapfile means "copied by hand, complete"; any other
+    error (permissions, I/O on the target) must not make an image look perfect."""
+    assert mdscan.missing_bytes(str(tmp_path / "nope.map")) == 0
+    d = tmp_path / "dir.map"
+    d.mkdir()                                   # IsADirectoryError: an OSError, not missing
+    assert mdscan.missing_bytes(str(d)) > 10**15

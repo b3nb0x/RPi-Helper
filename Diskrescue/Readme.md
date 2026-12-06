@@ -242,12 +242,21 @@ bis die grüne Lampe nicht mehr blinkt. Dann den Stecker ziehen.
 
 - Die Seite ist nur im **eigenen Netzwerk** erreichbar (Heimnetz oder ein Laptop direkt am
   Kabel), nicht aus dem Internet. Es gibt keinen Fernzugang und kein SSH.
-- Es gibt **keine Anmeldung**. Jeder im Heimnetz kann die Seite öffnen. Die Box zeigt aber
-  keine Dateien an und bietet keine Downloads an. Das Schlimmste, was ein Fremder im Netz tun
-  könnte, ist die **Zielplatte** zu formatieren. Defekte Platten sind geschützt: Eine Platte,
-  die einmal als defekt gewählt war, formatiert die Box nie, auch nicht über einen
-  manipulierten Aufruf.
-  Nutzen Sie die Box darum nur in einem Netz, dem Sie vertrauen.
+- Es gibt **kein Passwort**. Stattdessen gehört die Box dem **ersten Gerät**, das etwas
+  auswählt oder startet. Andere Geräte im Heimnetz können nur zusehen; Starten, Anhalten,
+  Formatieren, Auswerfen und Ausschalten lehnt die Box für sie ab (auch bei direkten
+  Aufrufen ohne Browser). Ist das erste Gerät 30 Minuten untätig und läuft keine Rettung,
+  kann ein anderes übernehmen. Sonst hilft ein **Neustart der Box** (Netzteil kurz ziehen);
+  eine laufende Rettung macht danach mit „Weitermachen“ weiter.
+- Die Box zeigt keine Dateien an und bietet keine Downloads an. Defekte Platten sind
+  geschützt: Eine Platte, die einmal als defekt gewählt war, formatiert die Box nie, auch
+  nicht über einen manipulierten Aufruf. Jede andere angeschlossene Platte (außer RAID-,
+  LVM-, verschlüsselten und Apple-Platten) kann als **Zielplatte** formatiert werden -
+  schließen Sie darum nur Platten an, die dafür gedacht sind.
+  Nutzen Sie die Box nur in einem Netz, dem Sie vertrauen.
+- Meldet die Box „Fertig“ mit einem Hinweis (z. B. „Einige Dateien … konnten nicht gelesen
+  werden“, „Der Teil … ließ sich nicht öffnen“), ist die Rettung **unvollständig**; die
+  geretteten Dateien liegen trotzdem auf der Zielplatte.
 - Die Box installiert Sicherheitsupdates von selbst, solange sie Internet hat.
 
 ## Probleme und Lösungen

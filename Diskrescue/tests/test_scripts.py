@@ -26,7 +26,10 @@ case "$*" in
 esac""",
     "findmnt": 'case "$*" in *"/") echo /dev/mmcblk0p2 ;; *) echo /dev/sdb1 ;; esac',
     "blockdev": '[[ $1 == --getsize64 ]] && echo 1000; true',
-    "systemctl": '[[ $1 == is-active ]] && exit "${FAKE_ACTIVE:-1}"; true',
+    # like the real one: prints the state; exit 0 only for "active"
+    "systemctl": ('if [[ $1 == is-active ]]; then s=${FAKE_STATE:-$([[ ${FAKE_ACTIVE:-1} == 0 ]] '
+                  '&& echo active || echo inactive)}; echo "$s"; [[ $s == active ]]; exit; '
+                  'fi; true'),
     "mountpoint": "exit 1",
     "df": 'echo Avail; echo "${FAKE_AVAIL:-50000000000}"',
     "blkid": 'echo "${FAKE_BLKID:-}"; exit "${FAKE_BLKID_RC:-0}"',
@@ -142,6 +145,16 @@ def test_refused_while_job_runs(box):
         assert "wipefs" not in calls and "systemctl poweroff" not in calls
 
 
+def test_refused_while_job_deactivates(box):
+    """Audit finding: during the job's cleanup is-active says "deactivating" (exit 3)."""
+    run, _ = box
+    off = "systemctl " + "power" + "off"
+    for args in (("start", "auto", B, "1", A), ("eject",), ("power" + "off",), ("smart", A)):
+        r, calls = run(*args, FAKE_STATE="deactivating")
+        assert r.returncode == 75, args
+        assert off not in calls and "smartctl" not in calls
+
+
 def test_unknown_boot_disk_fails_closed(box):
     """Review finding: if the root device cannot be resolved, refuse instead of allowing all."""
     run, root = box
@@ -192,8 +205,11 @@ def test_format_refuses_raid_lvm_apple(box, fs):
 def test_job_runs_sandboxed(box):
     run, _ = box
     line = run("start", "auto", B, "1", A)[1].splitlines()[-1]
-    for prop in ("ProtectSystem=strict", "ProtectHome=yes", "PrivateNetwork=yes"):
-        assert f"-p {prop}" in line
+    for prop in ("ProtectSystem=strict", "ProtectHome=yes", "PrivateNetwork=yes",
+                 "NoNewPrivileges=yes", "RestrictSUIDSGID=yes", "ProtectControlGroups=yes",
+                 "ProtectClock=yes", "ProtectHostname=yes", "LockPersonality=yes",
+                 "RestrictRealtime=yes"):
+        assert f"-p {prop}" in line, prop
 
 
 def test_start_refuses_symlink_planted_on_target(box):

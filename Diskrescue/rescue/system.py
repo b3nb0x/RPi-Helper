@@ -80,6 +80,9 @@ def smart(disk: dict) -> dict:
     hit = _smart_cache.get(disk["id"])
     if hit and time.monotonic() - hit[0] < 600:
         return hit[1]
+    if job_active():
+        # never poke a dying disk with smartctl (up to 60 s) while ddrescue reads it
+        return hit[1] if hit else disks.smart_summary(None)
     try:
         data = json.loads(helper("smart", f"/dev/disk/by-id/{disk['id']}", timeout=60))
     except (HelperError, ValueError, subprocess.TimeoutExpired):
@@ -124,10 +127,13 @@ def save_choice(choice: dict) -> None:
 
 
 def job_active() -> bool:
+    """Anything but inactive/failed counts: while the job is "deactivating" (cleanup, unmount)
+    eject, power-off and a new start must still be refused."""
     if DEMO:
         return DEMO == "running"
-    r = subprocess.run(["systemctl", "is-active", "--quiet", "diskrescue-job"], timeout=10)
-    return r.returncode == 0
+    r = subprocess.run(["systemctl", "is-active", "diskrescue-job"], capture_output=True,
+                       text=True, timeout=10)
+    return r.stdout.strip() not in ("inactive", "failed", "")
 
 
 def job_state() -> dict:

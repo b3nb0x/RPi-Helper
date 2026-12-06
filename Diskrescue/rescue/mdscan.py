@@ -60,8 +60,10 @@ def missing_bytes(path: str) -> int:
     try:
         with open(path) as f:
             m = mapfile.parse(f.read())
-    except OSError:
+    except FileNotFoundError:
         return 0  # image without mapfile (copied by hand): treat as complete
+    except OSError:
+        return sys.maxsize  # unreadable mapfile: never prefer this copy
     return m["size"] - m["rescued"]
 
 

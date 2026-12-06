@@ -11,4 +11,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(system, "STATE", tmp_path / "state.json")
     monkeypatch.setattr(system, "DEMO", "")
     monkeypatch.setattr(system, "HELPER", ["false"])
-    return tmp_path
+    from rescue import app as webapp
+    webapp.CLAIM.clear()  # every test starts as the first browser on a fresh box
+    yield tmp_path
+    webapp.CLAIM.clear()
