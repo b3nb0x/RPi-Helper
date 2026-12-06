@@ -6,7 +6,8 @@ through the DNS provider's API and points the name at its LAN address.
 
 This module only *reads* (assistant, status). Writing is done by the root helper
 (scripts/tls_root.py): /etc/auszugsdruck-tls/privat (root only: API token, lego account)
-and /etc/auszugsdruck-tls/live (cert.pem, key.pem for the service group, state.json).
+and /etc/auszugsdruck-tls/live (pair.pem = key + chain for nginx, cert.pem, state.json).
+TLS itself is done by nginx (scripts/nginx/); the assistant only listens on 127.0.0.1.
 That directory is not inside /etc/auszugsdruck, which the service user can write.
 """
 
@@ -110,19 +111,8 @@ def clear_verified():
 
 
 def down_path():
-    """Written by the assistant when it has a certificate but could not start HTTPS."""
-    return paths.STATE_DIR / "tls-down"
-
-
-def mark_down(reason):
-    try:
-        if reason:
-            down_path().parent.mkdir(parents=True, exist_ok=True)
-            down_path().write_text(str(reason)[:100] + "\n")
-        else:
-            down_path().unlink(missing_ok=True)
-    except OSError:
-        pass
+    """Written by the root helper when nginx refused the certificate (no 443 then)."""
+    return live() / "down"
 
 
 def down_reason():

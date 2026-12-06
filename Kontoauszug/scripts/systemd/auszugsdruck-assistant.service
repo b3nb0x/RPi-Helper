@@ -1,5 +1,5 @@
 [Unit]
-Description=Auszugsdruck: Einrichtungs-Assistent und Statusseite (Port 80)
+Description=Auszugsdruck: Einrichtungs-Assistent und Statusseite (hinter nginx, 127.0.0.1:8080)
 After=network.target auszugsdruck-firstboot.service
 # firstboot must run first: secrets saved before the TPM key exists would block it for good
 Wants=auszugsdruck-firstboot.service
@@ -11,8 +11,9 @@ WorkingDirectory=/opt/auszugsdruck/app
 # AUSZUGSDRUCK_PRODUCT_ID, written by the image build. Not in /etc/auszugsdruck: that
 # directory is writable by the service user, who could swap in LD_PRELOAD=... there.
 EnvironmentFile=-/etc/default/auszugsdruck
+# nginx (Port 80/443) leitet weiter; ohne nginx setzt install.sh einen Drop-in mit 0.0.0.0:80
+Environment=AUSZUGSDRUCK_BIND=127.0.0.1 AUSZUGSDRUCK_PORT=8080
 ExecStart=/opt/auszugsdruck/venv/bin/python -m assistant
-AmbientCapabilities=CAP_NET_BIND_SERVICE
 Restart=on-failure
 RestartSec=5
 # No NoNewPrivileges/CapabilityBoundingSet: the assistant must be able to run sudo.

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Raspberry Pi box that fetches bank statements via FinTS and prints them"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["fints==5.0.1", "flask", "pyyaml", "cryptography", "waitress", "cheroot"]
+dependencies = ["fints==5.0.1", "flask", "pyyaml", "cryptography", "waitress"]
 
 [tool.setuptools]
 packages = ["common", "sync", "printer", "assistant"]

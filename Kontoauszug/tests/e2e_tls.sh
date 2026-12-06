@@ -3,10 +3,12 @@
 # 1. Pebble (Let's Encrypt's test CA) + pebble-challtestsrv (DNS) in Docker
 # 2. scripts/tls_root.py setup with the real Debian lego in debian:trixie, DNS-01 through
 #    lego's exec provider against challtestsrv (test hook, only without root)
-# 3. the issued certificate: python -m assistant serves HTTPS, checked with curl against
-#    Pebble's root; an HTTPS request without login switches nothing; after the owner's
-#    login via https://<name> (simulated: the marker file) HTTP redirects; with a broken
-#    key/cert pair the assistant stays on HTTP instead of redirecting to a dead port
+# 3. real nginx (Debian trixie) in front with the real site/proxy files (ports 18080/18443,
+#    unprivileged): tls_root.py nginx-check writes the 443 block, curl checks the certificate
+#    against Pebble's root; the assistant (127.0.0.1:8080) sees https via X-Forwarded-Proto;
+#    an HTTPS request without login switches nothing; after the owner's login (simulated:
+#    marker file) HTTP redirects; a broken key/cert pair: nginx-check drops 443, nginx starts
+#    with port 80 only, the assistant stops redirecting
 # Usage: bash tests/e2e_tls.sh <python with the box requirements, e.g. a venv>
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,13 +17,13 @@ NET=ka-tls-e2e
 DOMAIN=meier.box.test
 work=$(mktemp -d)
 cleanup() {
-	docker rm -f ka-pebble ka-challtest >/dev/null 2>&1 || true
+	docker rm -f ka-pebble ka-challtest ka-nginx >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
 	[[ -n ${app_pid:-} ]] && kill "$app_pid" 2>/dev/null || true
 	rm -rf "$work"
 }
 trap cleanup EXIT
-for port in 18080 18443; do  # a leftover assistant would answer with an old certificate
+for port in 8080 18080 18443; do  # a leftover assistant would answer with an old certificate
 	if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then echo "Port $port belegt" >&2; exit 1; fi
 done
 docker network create "$NET" >/dev/null
@@ -61,33 +63,63 @@ curl -fsSk https://127.0.0.1:15000/roots/0 -o "$work/pebble-root.pem"
 openssl verify -CAfile "$work/pebble-root.pem" -untrusted "$work/root/etc/auszugsdruck-tls/live/cert.pem" \
 	"$work/root/etc/auszugsdruck-tls/live/cert.pem"
 openssl x509 -in "$work/root/etc/auszugsdruck-tls/live/cert.pem" -noout -subject -ext subjectAltName -enddate
-echo "== Assistent mit HTTPS"
-mkdir -p "$work/root/etc/auszugsdruck" "$work/root/var/lib/auszugsdruck"
-(cd "$REPO" && AUSZUGSDRUCK_ROOT="$work/root" AUSZUGSDRUCK_PORT=18080 AUSZUGSDRUCK_TLS_PORT=18443 \
+echo "== Assistent (127.0.0.1:8080) und nginx davor"
+mkdir -p "$work/root/etc/auszugsdruck" "$work/root/var/lib/auszugsdruck" "$work/nginx/tmp"
+(cd "$REPO" && AUSZUGSDRUCK_ROOT="$work/root" AUSZUGSDRUCK_TLS_PORT=18443 \
 	exec "$PY" -m assistant >"$work/app.log" 2>&1) &
 app_pid=$!
+# echte Site-Datei, nur Ports und Pfade für einen Lauf ohne root
+sed -e 's/listen 80 /listen 18080 /; s/listen \[::\]:80 /listen [::]:18080 /' \
+	-e "s#/etc/nginx/auszugsdruck/#$work/root/etc/nginx/auszugsdruck/#" \
+	"$REPO/scripts/nginx/auszugsdruck.conf" >"$work/nginx/site.conf"
+cat >"$work/nginx/nginx.conf" <<EOF
+pid $work/nginx/nginx.pid;
+error_log $work/nginx/error.log;
+events {}
+http {
+    access_log off;
+    client_body_temp_path $work/nginx/tmp/body;
+    proxy_temp_path $work/nginx/tmp/proxy;
+    fastcgi_temp_path $work/nginx/tmp/fcgi;
+    uwsgi_temp_path $work/nginx/tmp/uwsgi;
+    scgi_temp_path $work/nginx/tmp/scgi;
+    include $work/nginx/site.conf;
+}
+EOF
+NG="nginx -p $work/nginx -c $work/nginx/nginx.conf"
+docker run -d --name ka-nginx --network host -v "$REPO":/app:ro -v "$work":"$work" debian:trixie sleep infinity >/dev/null
+docker exec ka-nginx bash -c "export DEBIAN_FRONTEND=noninteractive; apt-get -qq update >/dev/null &&
+	apt-get -qq install -y --no-install-recommends nginx python3 python3-cryptography python3-yaml >/dev/null &&
+	install -D -m 0644 /app/scripts/nginx/proxy.conf /etc/nginx/snippets/auszugsdruck-proxy.conf && nginx -v"
+as1000() { docker exec -u 1000:1000 -w /app -e AUSZUGSDRUCK_ROOT="$work/root" -e AUSZUGSDRUCK_TEST_NGINX_CMD="$NG" \
+	-e AUSZUGSDRUCK_TEST_TLS_PORT=18443 ka-nginx "$@"; }
+as1000 python3 -I scripts/tls_root.py nginx-check # wie ExecStartPre im Drop-in
+as1000 $NG
 for _ in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:18080/ -H "Host: auszugsbox.local" && break; sleep 0.2; done
 R=(--resolve "$DOMAIN:18443:127.0.0.1" --cacert "$work/pebble-root.pem")
-echo "-- HTTP vor der ersten HTTPS-Nutzung: $(curl -s -o /dev/null -w '%{http_code}' -H 'Host: auszugsbox.local' http://127.0.0.1:18080/)"
-echo "-- HTTPS (Zertifikat gegen Pebble-Root geprüft):"
-curl -sS "${R[@]}" -o /dev/null -D - "https://$DOMAIN:18443/" | grep -iE '^HTTP|strict-transport'
 H=(-s -o /dev/null -w '%{http_code} %{redirect_url}')
+echo "-- Assistent nur lokal: $(ss -ltn | awk '$4 ~ /:8080$/ {print $4}')"
+echo "-- 443-Block: $(grep -c 'listen 18443 ssl' "$work/root/etc/nginx/auszugsdruck/https.conf")"
+echo "-- HTTP über nginx: $(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)"
+echo "-- HTTPS über nginx (Zertifikat gegen Pebble-Root geprüft, HSTS vom Assistenten):"
+curl -sS "${R[@]}" -o /dev/null -D - "https://$DOMAIN:18443/" | grep -iE '^HTTP|strict-transport'
 echo "-- HTTP nach HTTPS ohne Anmeldung (bleibt): $(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)"
-echo "$DOMAIN" >"$work/root/var/lib/auszugsdruck/tls-verified"  # = Anmeldung des Besitzers über https
-sleep 11  # Statuscache
+echo "$DOMAIN" >"$work/root/var/lib/auszugsdruck/tls-verified" # = Anmeldung des Besitzers über https
+sleep 11                                                        # Statuscache
 echo "-- HTTP auf den Namen: $(curl "${H[@]}" -H "Host: $DOMAIN" http://127.0.0.1:18080/admin)"
 echo "-- HTTP auf auszugsbox.local (Hinweisseite): $(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)"
 echo "-- POST über HTTP: $(curl -s -o /dev/null -w '%{http_code}' -H 'Host: auszugsbox.local' -d pw=x http://127.0.0.1:18080/admin)"
+echo "-- gefälschtes X-Forwarded-Proto über HTTP: $(curl "${H[@]}" -H "Host: $DOMAIN" -H 'X-Forwarded-Proto: https' http://127.0.0.1:18080/admin)"
 echo "-- TLS 1.1 abgelehnt: $(curl -s -o /dev/null -w '%{http_code}' --tls-max 1.1 "${R[@]}" "https://$DOMAIN:18443/" || true)"
 echo "-- falscher Name: $(curl -s -o /dev/null -w '%{http_code}' --resolve "boese.test:18443:127.0.0.1" --cacert "$work/pebble-root.pem" https://boese.test:18443/ || echo Zertifikatsfehler)"
-echo "== kaputtes Paar (fremder Schlüssel): kein HTTPS, also auch keine Umleitung"
-kill "$app_pid"; wait "$app_pid" 2>/dev/null || true
+echo "== kaputtes Paar (fremder Schlüssel): nginx startet ohne 443, keine Umleitung"
+as1000 $NG -s quit
+sleep 1
 openssl ecparam -name prime256v1 -genkey -noout 2>/dev/null >"$work/fremd.key"
 cat "$work/fremd.key" "$work/root/etc/auszugsdruck-tls/live/cert.pem" >"$work/root/etc/auszugsdruck-tls/live/pair.pem"
-(cd "$REPO" && AUSZUGSDRUCK_ROOT="$work/root" AUSZUGSDRUCK_PORT=18080 AUSZUGSDRUCK_TLS_PORT=18443 \
-	exec "$PY" -m assistant >"$work/app2.log" 2>&1) &
-app_pid=$!
-for _ in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:18080/ -H "Host: auszugsbox.local" && break; sleep 0.2; done
+as1000 python3 -I scripts/tls_root.py nginx-check
+echo "-- 443-Block danach: $(ls "$work/root/etc/nginx/auszugsdruck/" | wc -l) Datei(en); down: $(cat "$work/root/etc/auszugsdruck-tls/live/down")"
+as1000 $NG
+sleep 11
 echo "-- HTTP auf den Namen: $(curl "${H[@]}" -H "Host: $DOMAIN" http://127.0.0.1:18080/admin)"
-echo "-- tls-down: $(cat "$work/root/var/lib/auszugsdruck/tls-down" 2>/dev/null || echo fehlt)"
-grep -h "HTTPS not started" "$work/app2.log" || true
+echo "-- 443: $(curl -s -o /dev/null -w '%{http_code}' -k "https://127.0.0.1:18443/" || echo geschlossen)"

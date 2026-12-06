@@ -173,7 +173,7 @@ bestimmt das Wort (`assistant/security.py`). Geprüft wird:
 | Offenes Setup-WLAN | Marker `/run/auszugsdruck/hotspot-active` | aus gut, an mittel |
 | Drucker | Drucker-Adresse | `ipps://` oder USB gut, sonst mittel |
 | Bank | fest | immer verschlüsselt (TLS) |
-| Weboberfläche | fest | Hinweis: im Heimnetz unverschlüsselt (HTTP); zählt nicht für das Wort |
+| Weboberfläche | HTTPS-Zustand (Zertifikat, nginx) | gut mit HTTPS, Hinweis ohne, schlecht bei kaputtem oder abgelaufenem Zertifikat |
 | Geräte im Netz | ARP-Tabelle (`ip -4 neigh`) | nur Anzeige: Geräte, die die Box zuletzt gesehen hat |
 
 Die Box sucht nicht aktiv im Netz (kein Scan). Sie liest nur, was sie ohnehin weiß. Ein
@@ -190,6 +190,15 @@ Netzwerkdrucker ohne `ipps` ergibt deshalb schon „mittel“.
   Cookies mit `Secure`. Ausnahmen: Einrichtungs-WLAN und Reset-Taste. Den DNS-Token sieht nur
   root (`/etc/auszugsdruck-tls/privat`, nicht im Verzeichnis des Dienstbenutzers); er geht nur
   über stdin an den Helfer und nur als Umgebungsvariable an lego.
+- **nginx vorne:** Port 80 und 443 bedient nginx; der Assistent lauscht nur auf
+  `127.0.0.1:8080` und braucht kein Recht auf niedrige Ports. TLS (mindestens 1.2, HTTP/2) macht
+  nginx mit `live/pair.pem` (Schlüssel und Kette in einer Datei, atomar ersetzt). Den
+  443-Block (`/etc/nginx/auszugsdruck/https.conf`) schreibt der Root-Helfer nur, wenn das
+  Zertifikat gültig ist und `nginx -t` es annimmt; vor jedem Start von nginx prüft er das
+  erneut (Drop-in `nginx.service.d/auszugsdruck.conf`). Ein kaputtes oder abgelaufenes
+  Zertifikat nimmt also nur 443 weg, nie Port 80. nginx überschreibt `X-Forwarded-For` und
+  `X-Forwarded-Proto`; der Assistent glaubt ihnen nur von 127.0.0.1 (waitress
+  `trusted_proxy`).
 - Strenge Content-Security-Policy, Cookies nur für die Box (`SameSite=Strict`, `HttpOnly`).
 - Admin-Passwort: mindestens 10 Zeichen. Anmeldung: 5 Fehlversuche je Adresse → 5 Minuten
   Sperre; höchstens 50 Fehlversuche pro Stunde insgesamt.

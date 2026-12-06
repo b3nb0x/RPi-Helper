@@ -225,7 +225,7 @@ tls-setup)
 	[[ $3 =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ && ${#3} -le 254 ]] || die 65 "invalid e-mail"
 	cd "$APP" && "$PY" -I scripts/tls_root.py setup "$1" "$2" "$3"
 	;;
-tls-renew | tls-off)
+tls-renew | tls-off | tls-nginx-check)
 	[[ $# -eq 0 ]] || die 64 "$action takes no arguments"
 	cd "$APP" && "$PY" -I scripts/tls_root.py "${action#tls-}"
 	;;

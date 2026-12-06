@@ -13,6 +13,8 @@ APP=/opt/auszugsdruck/app
 restart() {
 	systemctl daemon-reload
 	systemctl try-restart auszugsdruck-assistant.service
+	# new nginx site/drop-in from install.sh (restart: the drop-in checks the certificate)
+	systemctl try-restart nginx.service
 }
 
 if [[ $1 == --rollback ]]; then

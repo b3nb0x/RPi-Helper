@@ -108,6 +108,13 @@ DNS-Rebind-Schutz, dort den Namen eintragen.
 30 Tage vor Ablauf. Klappt das nicht, zeigt die Sicherheitsanzeige ab 14 Tagen vor Ablauf eine
 Warnung mit dem Grund.
 
+**Technik:** Die verschlüsselte Verbindung macht nginx (Port 80 und 443), der Assistent
+dahinter ist nur auf der Box selbst erreichbar. Ein neues Zertifikat lädt nginx ohne Neustart.
+Nimmt nginx ein Zertifikat nicht an, läuft die Box ohne 443 weiter (Sicherheitsanzeige rot).
+Ältere Boxen, die per `update.sh` ohne Paketinstallation aktualisiert wurden, haben noch kein
+nginx: Dort bedient der Assistent Port 80 selbst und HTTPS fehlt. Nachholen mit
+`sudo apt install nginx` und erneutem `update.sh`.
+
 **Ohne HTTPS weiter erreichbar:** das Einrichtungs-WLAN (dort gibt es kein Internet) und die
 Einrichtung nach der [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht) (wer sie
 drückt, steht vor der Box). Damit kommen Sie auch bei einem kaputten Zertifikat wieder hinein.

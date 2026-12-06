@@ -411,9 +411,26 @@ def fmt_time(iso):
 # ---------- HTTPS ----------
 
 _tls_cache = {"at": 0.0, "v": None}
-# set by __main__ once the HTTPS server is bound; without it, HTTP is never redirected or
-# restricted (no lockout by a certificate that cannot be served)
-HTTPS_UP = threading.Event()
+_https_cache = {"at": 0.0, "v": False}
+
+
+def _https_probe():
+    """nginx listens on 443 only with a valid certificate that `nginx -t` accepted
+    (scripts/tls_root.py writes that config). Nothing there: HTTPS does not work."""
+    port = int(os.environ.get("AUSZUGSDRUCK_TLS_PORT", "443"))
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def https_up():
+    """Without a working HTTPS, HTTP is never redirected or restricted (no lockout)."""
+    now = time.monotonic()
+    if now - _https_cache["at"] > 10:
+        _https_cache.update(at=now, v=_https_probe())
+    return _https_cache["v"]
 
 
 def tls_state():
@@ -459,7 +476,7 @@ def checks():
             st = tls_state()
     else:
         host = ""
-    if st["verified"] and HTTPS_UP.is_set() and not request.is_secure and not http_allowed():
+    if st["verified"] and not request.is_secure and not http_allowed() and https_up():
         target = f"https://{st['domain']}{request.full_path.rstrip('?')}"
         if request.method in ("GET", "HEAD") and host == st["domain"]:
             return redirect(target, 302)

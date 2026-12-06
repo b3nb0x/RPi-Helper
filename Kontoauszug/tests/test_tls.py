@@ -50,11 +50,10 @@ def install(domain=DOMAIN, days=60, names=None, error="", checked=None):
 
 
 @pytest.fixture(autouse=True)
-def frisch():
+def frisch(monkeypatch):
     appmod._tls_cache["v"] = None
-    appmod.HTTPS_UP.set()  # Normalfall im Test: der HTTPS-Server laeuft
+    monkeypatch.setattr(appmod, "https_up", lambda: True)  # Normalfall: nginx lauscht auf 443
     yield
-    appmod.HTTPS_UP.clear()
     appmod._tls_cache["v"] = None
 
 
@@ -136,7 +135,7 @@ def test_ohne_laufenden_https_server_keine_umleitung():
     write_config()
     install()
     tls.mark_verified(DOMAIN)
-    appmod.HTTPS_UP.clear()  # z. B. Schlüssel kaputt oder Port belegt
+    appmod.https_up = lambda: False  # nginx lauscht nicht auf 443 (frisch() setzt zurück)
     r = client(base=f"http://{DOMAIN}").get("/admin")
     assert r.status_code == 200 and 'name="pw"' in r.get_data(as_text=True)
     assert login(client()).status_code in (200, 302)
@@ -240,21 +239,78 @@ def test_sicherheitsampel():
     assert i["level"] == "warn" and "geprüft" in i["text"]
 
 
-def test_https_server_nur_mit_zertifikat():
-    pytest.importorskip("cheroot")
-    from assistant.__main__ import https_server
-    app = appmod.create_app()
-    assert https_server(app, 8443) is None
-    install()
-    srv = https_server(app, 8443)
-    assert srv is not None and srv.ssl_adapter is not None
-    # Schlüssel passt nicht zum Zertifikat: Fehler sofort, nicht erst im Thread
-    c, _ = make_cert()
-    _, k = make_cert()
-    (tls.live() / "pair.pem").write_bytes(k + c)
-    import ssl
-    with pytest.raises(ssl.SSLError):
-        https_server(app, 8443)
+def test_assistent_lauscht_nur_lokal_und_vertraut_nur_nginx():
+    from assistant.__main__ import serve_options
+    o = serve_options()
+    assert (o["host"], o["port"]) == ("127.0.0.1", 8080)
+    assert o["trusted_proxy"] == "127.0.0.1" and o["trusted_proxy_count"] == 1
+    assert o["trusted_proxy_headers"] == {"x-forwarded-for", "x-forwarded-proto"}
+    assert o["clear_untrusted_proxy_headers"]
+
+
+def test_waitress_nimmt_weiterleitungs_header_nur_von_nginx():
+    """Echter waitress-Server mit den Optionen des Assistenten: Vom Proxy (127.0.0.1) gelten
+    Client-Adresse und https, von einer anderen Adresse (hier 127.0.0.2) nicht."""
+    import socket
+    import threading
+
+    from waitress.server import create_server
+
+    from assistant.__main__ import serve_options
+
+    def app(environ, start_response):
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [f"{environ['REMOTE_ADDR']} {environ['wsgi.url_scheme']}".encode()]
+
+    srv = create_server(app, **{**serve_options(), "port": 0})
+    threading.Thread(target=srv.run, daemon=True).start()
+    port = srv.effective_port
+
+    def frage(quelle):
+        with socket.create_connection(("127.0.0.1", port), timeout=5,
+                                      source_address=(quelle, 0)) as c:
+            c.sendall(b"GET / HTTP/1.0\r\nHost: meier.dedyn.io\r\n"
+                      b"X-Forwarded-For: 192.168.178.40\r\nX-Forwarded-Proto: https\r\n\r\n")
+            return b"".join(iter(lambda: c.recv(4096), b"")).split(b"\r\n\r\n", 1)[1].decode()
+    try:
+        assert frage("127.0.0.1") == "192.168.178.40 https"
+        assert frage("127.0.0.2") == "127.0.0.2 http"
+    finally:
+        srv.close()
+
+
+def test_https_laeuft_heisst_es_lauscht_jemand_auf_443(monkeypatch):
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(1)
+    monkeypatch.setenv("AUSZUGSDRUCK_TLS_PORT", str(s.getsockname()[1]))
+    try:
+        assert appmod._https_probe()
+    finally:
+        s.close()
+    assert not appmod._https_probe()
+
+
+def test_nginx_vorlagen():
+    proxy = (REPO / "scripts/nginx/proxy.conf").read_text()
+    for zeile in ("proxy_pass http://127.0.0.1:8080;",
+                  "proxy_set_header X-Forwarded-For $remote_addr;",
+                  "proxy_set_header X-Forwarded-Proto $scheme;", "proxy_set_header Host $host;",
+                  "proxy_read_timeout 700s;"):
+        assert zeile in proxy
+    assert "$proxy_add_x_forwarded_for" not in proxy  # überschreiben, nie ergänzen
+    site = (REPO / "scripts/nginx/auszugsdruck.conf").read_text()
+    assert "listen 80 default_server;" in site and "include /etc/nginx/auszugsdruck/*.conf;" in site
+    assert "443" not in site.split("#")[0]
+    dropin = (REPO / "scripts/nginx/nginx-service.conf").read_text().splitlines()
+    pre = [z for z in dropin if z.startswith("ExecStartPre=")]
+    assert pre[0] == "ExecStartPre=" and "helper tls-nginx-check" in pre[1] and "nginx -t" in pre[2]
+    unit = (REPO / "scripts/systemd/auszugsdruck-assistant.service").read_text()
+    assert "AUSZUGSDRUCK_BIND=127.0.0.1" in unit and "AmbientCapabilities" not in unit
+    inst = (REPO / "scripts/install.sh").read_text()
+    assert "rm -f /etc/nginx/sites-enabled/default" in inst and "ohne-nginx.conf" in inst
+    assert " nginx)" in inst and "cheroot" not in inst
 
 
 # ---------- root part ----------
@@ -398,6 +454,67 @@ def test_ausschalten_meldet_reste(monkeypatch, capsys):
     assert not json.loads(capsys.readouterr().out)["ok"]
 
 
+def fake_nginx(tmp_path, t_rc=0):
+    n = tmp_path / "nginx"
+    n.write_text(f'#!/bin/sh\necho "$*" >> {tmp_path}/nginx.log\n'
+                 f'[ "$1" = "-t" ] && {{ [ {t_rc} = 0 ] || '
+                 f'{{ echo "nginx: [emerg] cannot load certificate"; echo "test failed"; }} >&2; '
+                 f'exit {t_rc}; }}\n'
+                 'exit 0\n')
+    n.chmod(0o755)
+    return str(n)
+
+
+def test_einrichtung_schaltet_443_in_nginx_frei(tmp_path):
+    lego, c, k = fake_lego(tmp_path)
+    r = tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego,
+                 AUSZUGSDRUCK_TEST_NGINX_CMD=fake_nginx(tmp_path))
+    assert json.loads(r.stdout)["ok"], r.stdout + r.stderr
+    import tls_root as tr  # noqa: F401 - Pfad wie im Root-Teil
+    conf = Path(str(tls.base().parent.parent) + "/etc/nginx/auszugsdruck/https.conf")
+    text = conf.read_text()
+    assert "listen 443 ssl;" in text and str(tls.live() / "pair.pem") in text
+    assert "ssl_protocols TLSv1.2 TLSv1.3;" in text and "auszugsdruck-proxy.conf" in text
+    assert (tmp_path / "nginx.log").read_text().splitlines() == ["-t -q", "-s reload"]
+    assert not (tls.live() / "down").exists()
+
+
+def test_lehnt_nginx_das_zertifikat_ab_bleibt_port_80(tmp_path):
+    lego, _, _ = fake_lego(tmp_path)
+    r = tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego,
+                 AUSZUGSDRUCK_TEST_NGINX_CMD=fake_nginx(tmp_path, t_rc=1))
+    res = json.loads(r.stdout)
+    assert not res["ok"] and "cannot load certificate" in res["error"]
+    conf = Path(str(tls.base().parent.parent) + "/etc/nginx/auszugsdruck/https.conf")
+    assert not conf.exists()  # nginx startet weiter, nur ohne 443
+    assert "nginx lehnt" in (tls.live() / "down").read_text()
+    item = [i for i in security.collect({}, False, full=False) if i["key"] == "web"][0]
+    assert item["level"] == "bad" and "startet nicht" in item["text"]
+
+
+def test_nginx_check_nimmt_abgelaufenes_zertifikat_heraus(tmp_path):
+    install(days=-1)
+    conf = Path(str(tls.base().parent.parent) + "/etc/nginx/auszugsdruck/https.conf")
+    conf.parent.mkdir(parents=True)
+    conf.write_text("alt")
+    r = tls_root("nginx-check", AUSZUGSDRUCK_TEST_NGINX_CMD=fake_nginx(tmp_path))
+    assert r.returncode == 0 and not conf.exists()
+    assert "abgelaufen" in (tls.live() / "down").read_text()
+    assert not (tmp_path / "nginx.log").exists()  # beim Start kein reload, kein -t ohne 443
+
+
+def test_ausschalten_entfernt_443(tmp_path):
+    lego, _, _ = fake_lego(tmp_path)
+    nginx = fake_nginx(tmp_path)
+    tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego,
+             AUSZUGSDRUCK_TEST_NGINX_CMD=nginx)
+    r = tls_root("off", AUSZUGSDRUCK_TEST_NGINX_CMD=nginx)
+    assert json.loads(r.stdout)["ok"]
+    conf = Path(str(tls.base().parent.parent) + "/etc/nginx/auszugsdruck/https.conf")
+    assert not conf.exists() and not tls.base().exists()
+    assert (tmp_path / "nginx.log").read_text().splitlines()[-1] == "-s reload"
+
+
 def test_renew_ohne_einrichtung_tut_nichts():
     r = tls_root("renew")
     assert r.returncode == 0 and json.loads(r.stdout)["ok"]
@@ -417,6 +534,6 @@ def test_dyndns_urls():
 def test_helper_reicht_nur_gepruefte_argumente_weiter():
     text = (REPO / "scripts/helper").read_text()
     assert 'cd "$APP" && "$PY" -I scripts/tls_root.py setup "$1" "$2" "$3"' in text
-    assert "tls-renew | tls-off)" in text
+    assert "tls-renew | tls-off | tls-nginx-check)" in text
     assert (REPO / "scripts/systemd/auszugsdruck-tls.service").read_text().count(
         "ExecStart=/usr/local/lib/auszugsdruck/helper tls-renew") == 1

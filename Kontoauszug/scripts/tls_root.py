@@ -4,6 +4,11 @@
   tls_root.py setup <domain> <provider> <email>     API token on stdin
   tls_root.py renew                                  daily timer: A record, lego renew
   tls_root.py off
+  tls_root.py nginx-check                            before nginx starts (unit drop-in)
+
+TLS is terminated by nginx. Port 80 always works; the 443 server block
+(/etc/nginx/auszugsdruck/https.conf) exists only while a valid certificate is installed and
+`nginx -t` accepts it. Otherwise it is removed and the reason is written to live/down.
 
 setup and renew print one JSON line {"ok": bool, "error": str}. The token is never put on
 a command line or into the environment of anything but lego, and is never logged.
@@ -14,6 +19,7 @@ import fcntl
 import grp
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -34,7 +40,21 @@ ROOT = os.geteuid() == 0
 TEST = {} if ROOT else {k: v for k, v in os.environ.items() if k.startswith("AUSZUGSDRUCK_TEST_")}
 LEGO = "/usr/bin/lego" if ROOT else os.environ.get("AUSZUGSDRUCK_LEGO", "lego")
 GROUP = "auszugsdruck"
-SERVICE = "auszugsdruck-assistant.service"
+PROXY_SNIPPET = "/etc/nginx/snippets/auszugsdruck-proxy.conf"
+NGINX_HTTPS = """# Written by scripts/tls_root.py (HTTPS for the Auszugsbox). Do not edit.
+server {{
+    listen {port} ssl;
+    listen [::]:{port} ssl;
+    http2 on;
+    server_name _;
+    ssl_certificate {pair};
+    ssl_certificate_key {pair};
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
+    include {proxy};
+}}
+"""
 
 
 def privat():
@@ -179,11 +199,64 @@ def _state(cfg, error=""):
         "checked": datetime.now(UTC).isoformat(timespec="seconds")}), 0o644)
 
 
-def _restart_assistant():
-    """Later, so the HTTP response that triggered this still reaches the browser."""
-    if ROOT and Path("/run/systemd/system").is_dir():
-        subprocess.run(["systemd-run", "--on-active=3", "--collect", "systemctl",
-                        "try-restart", SERVICE], capture_output=True, check=False)
+def nginx_conf():
+    return Path(os.environ.get("AUSZUGSDRUCK_ROOT", "") + "/etc/nginx/auszugsdruck/https.conf")
+
+
+def _nginx_cmd():
+    """nginx command line; None if nginx is missing (or, in tests, not wanted)."""
+    if ROOT:
+        return ["/usr/sbin/nginx"] if Path("/usr/sbin/nginx").is_file() else None
+    c = TEST.get("AUSZUGSDRUCK_TEST_NGINX_CMD")
+    return shlex.split(c) if c else None
+
+
+def _down(reason):
+    if not tls.live().is_dir():
+        return
+    if reason:
+        _write(tls.live() / "down", reason[:200] + "\n", 0o644)
+    else:
+        (tls.live() / "down").unlink(missing_ok=True)
+
+
+def nginx_apply(reload=True):
+    """443 only with a valid certificate that nginx accepts; never a config that would stop
+    nginx (and with it port 80). Returns the reason HTTPS is down, "" if it is up, None if
+    there is no nginx (tests without the hook)."""
+    cmd = _nginx_cmd()
+    if cmd is None:
+        return None
+    conf, st, reason = nginx_conf(), tls.status(), ""
+    if st["active"]:
+        _dir(conf.parent, 0o755)
+        port = TEST.get("AUSZUGSDRUCK_TEST_TLS_PORT", "443")
+        _write(conf, NGINX_HTTPS.format(port=port, pair=tls.live() / "pair.pem",
+                                        proxy=TEST.get("AUSZUGSDRUCK_TEST_PROXY", PROXY_SNIPPET)),
+               0o644)
+        r = subprocess.run(cmd + ["-t", "-q"], capture_output=True, text=True, check=False)
+        if r.returncode:
+            conf.unlink(missing_ok=True)
+            zeilen = [ln for ln in (r.stderr or r.stdout).splitlines() if ln.strip()] or ["?"]
+            grund = next((ln for ln in zeilen if "[emerg]" in ln), zeilen[-1])  # not "test failed"
+            reason = "nginx lehnt das Zertifikat ab: " + grund[-160:]
+    else:
+        conf.unlink(missing_ok=True)
+        if st["domain"]:
+            reason = "Zertifikat ungültig oder abgelaufen"
+    _down(reason)
+    if reload:
+        _nginx_reload(cmd)
+    return reason
+
+
+def _nginx_reload(cmd):
+    if ROOT:
+        if Path("/run/systemd/system").is_dir():
+            subprocess.run(["systemctl", "reload-or-restart", "nginx.service"],
+                           capture_output=True, check=False)
+    else:
+        subprocess.run(cmd + ["-s", "reload"], capture_output=True, check=False)
 
 
 def _error_state(error):
@@ -247,6 +320,8 @@ def setup(domain, provider, email, token):
         return out(False, "Der Zugangsschlüssel (Token) des DNS-Anbieters fehlt oder ist ungültig.")
     if not (Path(LEGO).is_file() or shutil.which(LEGO)):
         return out(False, "Das Programm lego fehlt (Paket lego).")
+    if ROOT and _nginx_cmd() is None:
+        return out(False, "Das Programm nginx fehlt (Paket nginx).")
     cfg = {"domain": domain, "provider": provider, "email": email, "token": token}
     lock = _lock()
     if not lock:
@@ -267,7 +342,8 @@ def setup(domain, provider, email, token):
     # only now: the new name and token replace the old ones (atomic writes)
     _write(privat() / "config.json", json.dumps(cfg), 0o600)
     _state(cfg)
-    _restart_assistant()
+    if down := nginx_apply():
+        return out(False, f"Zertifikat erhalten, aber HTTPS startet nicht: {down}")
     return out(True)
 
 
@@ -301,15 +377,19 @@ def renew():
         _state(cfg, msg)
         return _fail(msg)
     _state(cfg, dns_error)
-    if changed:
-        _restart_assistant()
+    # every day, not only on a new certificate: an expired one must leave nginx too
+    down = nginx_apply(reload=changed or not nginx_conf().is_file())
+    if down:
+        return _fail(down)
     return _fail(dns_error) if dns_error else out(True)
 
 
 def off():
     shutil.rmtree(tls.base(), ignore_errors=True)
-    _restart_assistant()
-    if tls.base().exists():
+    nginx_conf().unlink(missing_ok=True)
+    if cmd := _nginx_cmd():
+        _nginx_reload(cmd)
+    if tls.base().exists() or nginx_conf().exists():
         return out(False, "Nicht alle HTTPS-Dateien ließen sich löschen.")
     return out(True)
 
@@ -322,7 +402,11 @@ def main(argv):
         return renew()
     if argv == ["off"]:
         return off()
-    print("usage: tls_root.py setup <domain> <provider> <email> | renew | off", file=sys.stderr)
+    if argv == ["nginx-check"]:
+        nginx_apply(reload=False)  # never fails: nginx must start, with or without 443
+        return 0
+    print("usage: tls_root.py setup <domain> <provider> <email> | renew | off | nginx-check",
+          file=sys.stderr)
     return 64
 
 

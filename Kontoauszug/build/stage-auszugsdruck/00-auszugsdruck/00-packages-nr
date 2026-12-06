@@ -25,4 +25,4 @@ openssh-server
 rpi-eeprom
 unattended-upgrades
 lego
-python3-cheroot
+nginx

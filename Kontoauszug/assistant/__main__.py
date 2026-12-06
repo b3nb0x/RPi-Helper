@@ -1,47 +1,33 @@
-"""python -m assistant: serve the assistant on port 80 (waitress) and, once a Let's Encrypt
-certificate is installed (common/tls.py), also on port 443 with TLS (cheroot)."""
+"""python -m assistant: serve the assistant with waitress.
 
-import logging
+Normally behind nginx (scripts/nginx/): the assistant listens on 127.0.0.1:8080 only, nginx
+terminates TLS on 443 with the Let's Encrypt certificate (common/tls.py) and serves port 80.
+Only nginx on the same host may set X-Forwarded-For/-Proto (trusted_proxy=127.0.0.1): the
+assistant needs the client's address (setup WLAN, throttling) and whether it came via HTTPS.
+Without nginx (an old box updated without apt), install.sh sets AUSZUGSDRUCK_BIND=0.0.0.0
+and AUSZUGSDRUCK_PORT=80 in a unit drop-in; then there is no HTTPS.
+"""
+
 import os
-import ssl
-import threading
 
 from waitress import serve
 
-from assistant.app import HTTPS_UP, create_app
-from common import tls
+from assistant.app import create_app
 from common.logsafe import setup_logging
 
-log = logging.getLogger("assistant")
 
-
-def https_server(app, port):
-    """cheroot WSGI server with the box's certificate; None without an active certificate."""
-    if not tls.status()["active"]:
-        return None
-    from cheroot import wsgi
-    from cheroot.ssl.builtin import BuiltinSSLAdapter
-    srv = wsgi.Server(("0.0.0.0", port), app, numthreads=8, server_name="auszugsbox")
-    # key and chain in one file, replaced atomically by the root helper: never a mismatched pair
-    adapter = BuiltinSSLAdapter(str(tls.live() / "pair.pem"), None)  # raises if key != cert
-    adapter.context.minimum_version = ssl.TLSVersion.TLSv1_2
-    srv.ssl_adapter = adapter
-    return srv
+def serve_options():
+    return {
+        "host": os.environ.get("AUSZUGSDRUCK_BIND", "127.0.0.1"),
+        "port": int(os.environ.get("AUSZUGSDRUCK_PORT", "8080")),
+        "threads": 8,
+        "trusted_proxy": "127.0.0.1",
+        "trusted_proxy_count": 1,
+        "trusted_proxy_headers": {"x-forwarded-for", "x-forwarded-proto"},
+        "clear_untrusted_proxy_headers": True,
+    }
 
 
 if __name__ == "__main__":
     setup_logging("assistant")
-    app = create_app()
-    try:
-        srv = https_server(app, int(os.environ.get("AUSZUGSDRUCK_TLS_PORT", "443")))
-        if srv:
-            srv.prepare()  # bind the port here, so a failure is known before redirecting
-    except Exception as e:  # noqa: BLE001 - broken certificate, port taken: HTTP keeps working
-        log.error("HTTPS not started: %s", type(e).__name__)
-        tls.mark_down(type(e).__name__)
-        srv = None
-    if srv:
-        tls.mark_down(None)
-        HTTPS_UP.set()  # only now: redirect to https and refuse forms over http
-        threading.Thread(target=srv.serve, name="https", daemon=True).start()
-    serve(app, host="0.0.0.0", port=int(os.environ.get("AUSZUGSDRUCK_PORT", "80")), threads=8)
+    serve(create_app(), **serve_options())

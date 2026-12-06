@@ -283,7 +283,7 @@ UNITS = {
     "auszugsdruck-print.path": {"Path": ["PathChanged", "Unit"]},
     "auszugsdruck-print.service": {"Service": ["ExecStart", "User"]},
     "auszugsdruck-print-retry.timer": {"Timer": ["OnUnitActiveSec", "Unit"]},
-    "auszugsdruck-assistant.service": {"Service": ["ExecStart", "AmbientCapabilities",
+    "auszugsdruck-assistant.service": {"Service": ["ExecStart", "Environment",
                                                    "EnvironmentFile"]},
     "auszugsdruck-firstboot.service": {"Unit": ["Before"], "Service": ["ExecStart",
                                                                      "RemainAfterExit"]},

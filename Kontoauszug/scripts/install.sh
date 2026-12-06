@@ -30,9 +30,9 @@ PACKAGES=(python3-venv python3-flask python3-yaml python3-cryptography python3-r
 	python3-waitress python3-libgpiod python3-bleach python3-mt-940 python3-enum-tools
 	python3-xmlschema python3-text-unidecode network-manager cups cups-ipp-utils
 	printer-driver-hpcups hplip avahi-daemon nftables sudo dnsmasq-base wpasupplicant
-	openssh-server unattended-upgrades lego python3-cheroot)
+	openssh-server unattended-upgrades lego nginx)
 # dnsmasq-base: NM shared mode; openssh-server: admin toggle, off by default
-# lego, python3-cheroot: HTTPS with a Let's Encrypt certificate (common/tls.py), optional
+# nginx: serves port 80 and (with a Let's Encrypt certificate, lego, common/tls.py) 443
 # Optional, installed when the distribution has them: what systemd-creds --with-key=tpm2
 # dlopens (TPM-bound device key on PCs/VMs with a TPM).
 TPM_LIBS=(libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64 libtss2-tctildr0t64
@@ -66,7 +66,7 @@ fi
 if [[ ${AUSZUGSDRUCK_NO_APT:-0} != 1 ]]; then
 	# NetworkManager new on this host (plain Debian with ifupdown/systemd-networkd): let it
 	# handle only Wi-Fi (setup hotspot, WLAN step), the existing wired setup stays as it is.
-	if ! dpkg-query -W -f='${Status}' network-manager 2>/dev/null | grep -q 'ok installed'; then
+	if ! grep -q 'ok installed' < <(dpkg-query -W -f='${Status}' network-manager 2>/dev/null); then
 		mkdir -p /etc/NetworkManager/conf.d
 		printf '%s\n' '[keyfile]' 'unmanaged-devices=except:type:wifi' \
 			>/etc/NetworkManager/conf.d/90-auszugsdruck-wifi-only.conf
@@ -138,6 +138,31 @@ install -D -m 0644 "$APP/scripts/dnsmasq-shared-auszugsbox.conf" \
 	/etc/NetworkManager/dnsmasq-shared.d/auszugsbox.conf
 # printed PDFs are deleted after 90 days (the paper copy exists)
 install -D -m 0644 "$APP/scripts/tmpfiles-auszugsdruck.conf" /usr/lib/tmpfiles.d/auszugsdruck.conf
+
+# nginx in front: port 80 always, 443 only with a valid certificate (scripts/tls_root.py).
+# Without nginx (update without apt on an old box) the assistant keeps port 80 itself.
+DROPIN=$UNITS/auszugsdruck-assistant.service.d/ohne-nginx.conf
+if [[ -x /usr/sbin/nginx ]]; then
+	install -D -m 0644 "$APP/scripts/nginx/auszugsdruck.conf" /etc/nginx/sites-available/auszugsdruck
+	install -D -m 0644 "$APP/scripts/nginx/proxy.conf" /etc/nginx/snippets/auszugsdruck-proxy.conf
+	install -d -m 0755 /etc/nginx/auszugsdruck
+	ln -sfn ../sites-available/auszugsdruck /etc/nginx/sites-enabled/auszugsdruck
+	rm -f /etc/nginx/sites-enabled/default # also listens on 80 as default_server
+	install -D -m 0644 "$APP/scripts/nginx/nginx-service.conf" \
+		"$UNITS/nginx.service.d/auszugsdruck.conf"
+	rm -f "$DROPIN"
+	WEB_UNIT=nginx.service
+else
+	install -D -m 0644 /dev/stdin "$DROPIN" <<-'EOF'
+		# written by install.sh: no nginx installed, the assistant serves port 80 itself (no HTTPS)
+		[Service]
+		Environment=AUSZUGSDRUCK_BIND=0.0.0.0 AUSZUGSDRUCK_PORT=80
+		AmbientCapabilities=CAP_NET_BIND_SERVICE
+	EOF
+	WEB_UNIT=
+	echo "install.sh: note: nginx is missing; port 80 is served by the assistant, no HTTPS." \
+		"Install it with: apt install nginx, then run install.sh again."
+fi
 # security updates: the package's default origins (Debian-Security), no automatic reboot
 printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' \
 	'Unattended-Upgrade::Automatic-Reboot "false";' >/etc/apt/apt.conf.d/20auto-upgrades
@@ -175,7 +200,7 @@ fi
 if [[ -d /run/systemd/system ]]; then systemctl daemon-reload; fi
 systemctl enable auszugsdruck-reset-button.service auszugsdruck-firstboot.service \
 	auszugsdruck-assistant.service auszugsdruck-tls.timer nftables.service avahi-daemon.service \
-	NetworkManager.service apt-daily.timer apt-daily-upgrade.timer
+	NetworkManager.service apt-daily.timer apt-daily-upgrade.timer ${WEB_UNIT:+"$WEB_UNIT"}
 # Timers and the .path unit are enabled by `helper apply` at the end of the wizard.
 # SSH stays off until the admin turns it on; only on a fresh box, to keep that choice.
 if [[ ! -e /etc/auszugsdruck/config.yaml ]]; then
