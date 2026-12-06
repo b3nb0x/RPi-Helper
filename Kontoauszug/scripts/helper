@@ -216,6 +216,19 @@ wifi-test | wifi-connect)
 	read_psk
 	"${action/-/_}" "$1"
 	;;
+tls-setup)
+	# HTTPS (Let's Encrypt via DNS): domain, DNS provider, e-mail; the provider's API
+	# token comes on stdin and goes straight to tls_root.py. tls_root.py validates again.
+	[[ $# -eq 3 ]] || die 64 "usage: helper tls-setup <domain> <provider> <email>"
+	[[ $1 =~ ^[a-z0-9.-]{4,253}$ ]] || die 65 "invalid domain"
+	[[ $2 =~ ^[a-z]{2,20}$ ]] || die 65 "invalid provider"
+	[[ $3 =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ && ${#3} -le 254 ]] || die 65 "invalid e-mail"
+	cd "$APP" && "$PY" -I scripts/tls_root.py setup "$1" "$2" "$3"
+	;;
+tls-renew | tls-off)
+	[[ $# -eq 0 ]] || die 64 "$action takes no arguments"
+	cd "$APP" && "$PY" -I scripts/tls_root.py "${action#tls-}"
+	;;
 wifi-scan | hotspot-on | hotspot-off | apply | setup-mode | reboot)
 	[[ $# -eq 0 ]] || die 64 "$action takes no arguments"
 	case $action in

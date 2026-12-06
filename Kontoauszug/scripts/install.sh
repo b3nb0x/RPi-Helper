@@ -30,8 +30,9 @@ PACKAGES=(python3-venv python3-flask python3-yaml python3-cryptography python3-r
 	python3-waitress python3-libgpiod python3-bleach python3-mt-940 python3-enum-tools
 	python3-xmlschema python3-text-unidecode network-manager cups cups-ipp-utils
 	printer-driver-hpcups hplip avahi-daemon nftables sudo dnsmasq-base wpasupplicant
-	openssh-server unattended-upgrades)
+	openssh-server unattended-upgrades lego python3-cheroot)
 # dnsmasq-base: NM shared mode; openssh-server: admin toggle, off by default
+# lego, python3-cheroot: HTTPS with a Let's Encrypt certificate (common/tls.py), optional
 # Optional, installed when the distribution has them: what systemd-creds --with-key=tpm2
 # dlopens (TPM-bound device key on PCs/VMs with a TPM).
 TPM_LIBS=(libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64 libtss2-tctildr0t64
@@ -173,7 +174,7 @@ fi
 # systemctl enable works offline in the chroot; daemon-reload only with a running systemd
 if [[ -d /run/systemd/system ]]; then systemctl daemon-reload; fi
 systemctl enable auszugsdruck-reset-button.service auszugsdruck-firstboot.service \
-	auszugsdruck-assistant.service nftables.service avahi-daemon.service \
+	auszugsdruck-assistant.service auszugsdruck-tls.timer nftables.service avahi-daemon.service \
 	NetworkManager.service apt-daily.timer apt-daily-upgrade.timer
 # Timers and the .path unit are enabled by `helper apply` at the end of the wizard.
 # SSH stays off until the admin turns it on; only on a fresh box, to keep that choice.

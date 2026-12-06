@@ -61,6 +61,8 @@ Oben steht die **Sicherheitsanzeige** mit allen Punkten und, wo nötig, „Was t
 | **SSH einschalten / ausschalten** | Nur für Fachleute, zur Fehlersuche | Schaltet den Fernzugang SSH (Port 22, nur aus dem Heimnetz) an oder aus. Standard: aus. |
 | **Box neu starten** | Wenn etwas hängt | Neustart, dauert etwa zwei Minuten. |
 | **Abmelden** | Am Ende | Beendet die Anmeldung. |
+| **Zertifikat holen** (Abschnitt HTTPS) | Einmalig, damit niemand im Heimnetz PIN und Passwort mitlesen kann | Siehe [HTTPS einrichten](#https-einrichten). |
+| **HTTPS ausschalten** | Name oder Anbieter aufgegeben | Zurück zu http://auszugsbox.local (unverschlüsselt). |
 
 Passwort vergessen? Dann hilft nur die [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht)
 und eine neue Einrichtung.
@@ -70,6 +72,49 @@ Hinterlegen Sie deshalb **zuerst** einen SSH-Schlüssel für einen Benutzer (zum
 die Speicherkarte an einem anderen Computer) und schalten Sie erst dann SSH ein. Eine Datei
 `ssh` auf der Boot-Partition bewirkt nichts (`sshswitch` ist gesperrt). Schalten Sie SSH
 nach der Fehlersuche wieder aus.
+
+## HTTPS einrichten
+
+Ohne HTTPS geht die Verbindung zwischen Handy und Box unverschlüsselt durchs Heimnetz. Mit HTTPS
+holt die Box ein kostenloses Zertifikat von **Let's Encrypt**. Aus dem Internet bleibt sie
+trotzdem unerreichbar: Den Nachweis führt sie über den DNS-Anbieter (DNS-01), nicht über eine
+Portfreigabe.
+
+Sie brauchen:
+
+1. **Einen Namen im Internet** für die Box, zum Beispiel kostenlos bei
+   [deSEC](https://desec.io) (`meier.dedyn.io`) oder [DuckDNS](https://www.duckdns.org)
+   (`meier.duckdns.org`), oder eine eigene Domain bei Cloudflare, Hetzner oder IONOS.
+2. **Den Zugangsschlüssel (Token)** dieses Anbieters: bei deSEC unter „Token Management“, bei
+   DuckDNS oben auf der Seite, bei Cloudflare ein API-Token mit dem Recht „Zone.DNS bearbeiten“.
+3. **Eine E-Mail-Adresse.** Let's Encrypt verlangt sie.
+
+Ablauf:
+
+1. Im Bereich „Für Vertrauenspersonen“ unten unter „Verschlüsselte Verbindung (HTTPS)“ Name,
+   Anbieter, Token und E-Mail eintragen und „Zertifikat holen“ drücken. Das dauert bis zu fünf
+   Minuten.
+2. Bei deSEC und DuckDNS trägt die Box ihre Heimnetz-Adresse selbst beim Anbieter ein und hält
+   sie aktuell. Bei einer eigenen Domain legen Sie einen A-Eintrag auf die Adresse der Box an.
+3. Danach einmal **https://&lt;Ihr Name&gt;** öffnen. Ab diesem ersten Aufruf leitet
+   http://auszugsbox.local dorthin um. Passwort und PIN nimmt die Box dann nur noch verschlüsselt
+   an.
+
+**Klappt der Link nicht?** Viele Router blockieren Namen, die auf eine Adresse im Heimnetz zeigen
+(„DNS-Rebind-Schutz“). Bei der FRITZ!Box: Heimnetz → Netzwerk → Netzwerkeinstellungen →
+DNS-Rebind-Schutz, dort den Namen eintragen.
+
+**Erneuerung:** Täglich prüft die Box das Zertifikat (`auszugsdruck-tls.timer`) und erneuert es
+30 Tage vor Ablauf. Klappt das nicht, zeigt die Sicherheitsanzeige ab 14 Tagen vor Ablauf eine
+Warnung mit dem Grund.
+
+**Ohne HTTPS weiter erreichbar:** das Einrichtungs-WLAN (dort gibt es kein Internet) und die
+Einrichtung nach der [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht) (wer sie
+drückt, steht vor der Box). Damit kommen Sie auch bei einem kaputten Zertifikat wieder hinein.
+
+Der Token liegt nur auf der Box (`/etc/auszugsdruck-tls/privat`, nur root). Er erlaubt Änderungen
+an den DNS-Einträgen dieses Namens. Legen Sie bei Anbietern mit mehreren Domains einen Token nur
+für diesen Namen an.
 
 ## Wo liegen die Dateien?
 

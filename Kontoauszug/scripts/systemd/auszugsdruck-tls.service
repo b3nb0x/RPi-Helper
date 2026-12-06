@@ -1,0 +1,12 @@
+[Unit]
+Description=Auszugsdruck: HTTPS-Zertifikat erneuern (Let's Encrypt), Adresse beim DNS-Anbieter aktualisieren
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/auszugsdruck-tls/privat/config.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/auszugsdruck/helper tls-renew
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

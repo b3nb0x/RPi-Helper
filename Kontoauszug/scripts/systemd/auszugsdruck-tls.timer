@@ -1,0 +1,10 @@
+[Unit]
+Description=Auszugsdruck: HTTPS-Zertifikat täglich prüfen
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=3h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

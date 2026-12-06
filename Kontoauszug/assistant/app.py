@@ -30,10 +30,11 @@ from flask import (
     session,
     url_for,
 )
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from assistant import blz, security, system
-from common import config, paths, status
+from common import config, paths, status, tls
 from common import secrets as secrets_store
 from printer import discover
 from sync import fints_client, lock, tan
@@ -407,10 +408,35 @@ def fmt_time(iso):
         return "unbekannt"
 
 
+# ---------- HTTPS ----------
+
+_tls_cache = {"at": 0.0, "v": None}
+
+
+def tls_state():
+    """common.tls.status(), cached for a few seconds (it parses the certificate)."""
+    now = time.monotonic()
+    if _tls_cache["v"] is None or now - _tls_cache["at"] > 10:
+        _tls_cache.update(at=now, v=tls.status())
+    return _tls_cache["v"]
+
+
+def http_allowed():
+    """Plain HTTP stays usable where HTTPS cannot work: the setup hotspot (no internet, the
+    name does not resolve) and a setup started with the reset button (someone is at the box)."""
+    return hotspot_phase() or setup_flag() == "button"
+
+
+class SessionInterface(SecureCookieSessionInterface):
+    def get_cookie_secure(self, app):
+        return request.is_secure  # Secure flag on HTTPS; HTTP only where http_allowed()
+
+
 # ---------- request hooks ----------
 
 @bp.before_app_request
 def checks():
+    st = tls_state()
     if not hotspot_phase():  # captive portal probes in the hotspot use arbitrary hosts
         try:
             host = urlsplit("//" + (request.host or "")).hostname or ""
@@ -419,8 +445,20 @@ def checks():
         try:
             ipaddress.ip_address(host)
         except ValueError:
-            if host not in HOSTS:  # DNS rebinding guard
+            if host not in HOSTS and host != st["domain"]:  # DNS rebinding guard
                 abort(403)
+        if st["active"] and request.is_secure and host == st["domain"] and not st["verified"]:
+            # a browser reached the box via the certificate's name: from now on HTTPS only
+            tls.mark_verified(st["domain"])
+            _tls_cache["v"] = None
+            st = tls_state()
+    if st["verified"] and not request.is_secure and not http_allowed():
+        if request.method in ("GET", "HEAD"):
+            return redirect(f"https://{st['domain']}{request.full_path.rstrip('?')}", 302)
+        # never accept a form (password, PIN) over plain HTTP once HTTPS works
+        return msg("Bitte die sichere Adresse benutzen",
+                   f"Diese Box ist jetzt nur noch verschlüsselt erreichbar: https://{st['domain']}",
+                   links=[(f"https://{st['domain']}/", "Sichere Seite öffnen")], code=403)
     if request.method == "POST":
         sent = request.form.get("csrf", "")
         if not sent or not hmac.compare_digest(sent.encode(), session.get("csrf", "").encode()):
@@ -441,6 +479,8 @@ def headers(resp):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Cache-Control"] = "no-store"
+    if request.is_secure:
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     return resp
 
 
@@ -1017,7 +1057,8 @@ def admin():
         cfg = base_cfg()
         items = security.collect(cfg, hotspot_marker().exists())
         return render_template("admin.html", ssh=cfg["admin"].get("ssh_enabled"), items=items,
-                               sec=security.overall(items))
+                               sec=security.overall(items), tls=tls_state(),
+                               providers=tls.PROVIDERS, errors={}, form={})
     if setup_mode() and not needs_admin():
         return redirect("/")
     if setup_mode() and not (base_cfg()["admin"].get("password_hash") or ""):
@@ -1078,7 +1119,16 @@ def admin_action(action):
         elif action == "zugang":
             w["old_secrets"] = old
         return redirect(url_for(".step", name=MODE_STEPS[w["mode"]][0]))
+    if action == "https":
+        return https_setup()
     try:
+        if action == "https-aus":
+            system.run("tls-off")
+            tls.clear_verified()
+            _tls_cache["v"] = None
+            return msg("HTTPS ist ausgeschaltet", "Die Box startet die Weboberfläche neu und ist "
+                       "danach wieder unter http://auszugsbox.local erreichbar.",
+                       links=[("http://auszugsbox.local/", "Zur Startseite")])
         if action == "assistent":
             system.run("setup-mode")
             logout_all()  # the wizard asks for the password again in the home network
@@ -1101,6 +1151,41 @@ def admin_action(action):
         return msg("Das hat nicht geklappt", "Bitte versuchen Sie es noch einmal.",
                    links=[(url_for(".admin"), "Zurück")])
     abort(404)
+
+
+def https_setup():
+    f = {k: (request.form.get(k) or "").strip() for k in ("domain", "provider", "email")}
+    f["domain"] = f["domain"].lower().rstrip(".")
+    token = (request.form.get("token") or "").strip()
+    errors = {}
+    if not tls.valid_domain(f["domain"]):
+        errors["domain"] = "Bitte den vollständigen Namen eingeben, zum Beispiel meier.dedyn.io."
+    if f["provider"] not in tls.PROVIDERS:
+        errors["provider"] = "Bitte einen Anbieter auswählen."
+    if not tls.TOKEN_RE.fullmatch(token):
+        errors["token"] = "Bitte den Zugangsschlüssel (Token) vom DNS-Anbieter einfügen."
+    if not tls.EMAIL_RE.fullmatch(f["email"]):
+        errors["email"] = "Bitte eine gültige E-Mail-Adresse angeben (Let's Encrypt verlangt sie)."
+    if not errors:
+        ok, error = system.tls_setup(f["domain"], f["provider"], f["email"], token)
+        _tls_cache["v"] = None
+        if ok:
+            tls.clear_verified()
+            return msg("Zertifikat erhalten", [
+                f"Die Box hat ein Zertifikat für {f['domain']} von Let's Encrypt.",
+                "In etwa einer Minute ist sie verschlüsselt erreichbar. Öffnen Sie dann die "
+                "sichere Adresse. Sobald das einmal geklappt hat, nimmt die Box Passwörter und "
+                "PINs nur noch verschlüsselt an.",
+                "Klappt der Link nicht, blockiert oft der Router solche Namen "
+                "(„DNS-Rebind-Schutz“, z. B. bei der FRITZ!Box): Tragen Sie den Namen dort als "
+                "Ausnahme ein."],
+                links=[(f"https://{f['domain']}/admin", "Sichere Adresse öffnen")], big=True)
+        errors["token"] = error or "Das hat nicht geklappt."
+    cfg = base_cfg()
+    items = security.collect(cfg, hotspot_marker().exists())
+    return render_template("admin.html", ssh=cfg["admin"].get("ssh_enabled"), items=items,
+                           sec=security.overall(items), tls=tls_state(), providers=tls.PROVIDERS,
+                           errors=errors, form=f), 400
 
 
 # ---------- app ----------
@@ -1143,6 +1228,7 @@ def create_app():
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
                       MAX_CONTENT_LENGTH=64 * 1024,
                       PERMANENT_SESSION_LIFETIME=4 * 60 * 60)
+    app.session_interface = SessionInterface()
     app.lock = threading.RLock()
     app.wizards, app.last_prune, app.admins = {}, 0.0, {}
     app.fails = {"ip": {}, "global": deque()}

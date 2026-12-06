@@ -288,6 +288,9 @@ UNITS = {
     "auszugsdruck-firstboot.service": {"Unit": ["Before"], "Service": ["ExecStart",
                                                                      "RemainAfterExit"]},
     "auszugsdruck-reset-button.service": {"Unit": ["After", "Before"], "Service": ["ExecStart"]},
+    "auszugsdruck-tls.service": {"Unit": ["ConditionPathExists"],
+                                 "Service": ["ExecStart", "NoNewPrivileges"]},
+    "auszugsdruck-tls.timer": {"Timer": ["OnCalendar", "Persistent"]},
 }
 
 

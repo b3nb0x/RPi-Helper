@@ -131,7 +131,7 @@ Druck.
 
 Eingehend (alles andere wird verworfen):
 
-- Port 80 (Weboberfläche) und Port 22 (SSH, nur wenn eingeschaltet) nur aus privaten Netzen
+- Port 80 und 443 (Weboberfläche, HTTPS) und Port 22 (SSH, nur wenn eingeschaltet) nur aus privaten Netzen
   (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, Link-Local, IPv6 ULA),
 - mDNS (UDP 5353, für `auszugsbox.local`),
 - im Setup-WLAN: DHCP und DNS, **nur solange es läuft**. `hotspot-on` lädt diese Regeln
@@ -183,7 +183,13 @@ Netzwerkdrucker ohne `ipps` ergibt deshalb schon „mittel“.
 
 - Schutz gegen CSRF (fremde Webseiten können keine Formulare an die Box schicken).
 - Schutz gegen DNS-Rebinding: Im Heimnetz antwortet die Box nur auf `auszugsbox.local`,
-  `auszugsbox` oder eine IP-Adresse.
+  `auszugsbox`, eine IP-Adresse oder den Namen ihres HTTPS-Zertifikats.
+- **HTTPS (optional, empfohlen):** Zertifikat von Let's Encrypt über DNS-01 (lego), siehe
+  [betrieb.md](betrieb.md#https-einrichten). Nach dem ersten Aufruf über https leitet HTTP
+  um, Formulare (Passwort, PIN) über HTTP werden abgelehnt, HSTS ist gesetzt, mindestens TLS 1.2,
+  Cookies mit `Secure`. Ausnahmen: Einrichtungs-WLAN und Reset-Taste. Den DNS-Token sieht nur
+  root (`/etc/auszugsdruck-tls/privat`, nicht im Verzeichnis des Dienstbenutzers); er geht nur
+  über stdin an den Helfer und nur als Umgebungsvariable an lego.
 - Strenge Content-Security-Policy, Cookies nur für die Box (`SameSite=Strict`, `HttpOnly`).
 - Admin-Passwort: mindestens 10 Zeichen. Anmeldung: 5 Fehlversuche je Adresse → 5 Minuten
   Sperre; höchstens 50 Fehlversuche pro Stunde insgesamt.
@@ -234,10 +240,12 @@ Ein Test (`tests/test_logsafe.py`) prüft das.
   ist ungeschützt. Bankdaten gehen nie über dieses WLAN. Abhilfe: Schritt 1 kurz halten oder
   LAN-Kabel benutzen. Eine eingerichtete Box öffnet das Setup-WLAN nur nach der Reset-Taste, nie
   von selbst, wenn das Netz fehlt.
-- **Kein HTTPS im Heimnetz:** Die Verbindung zwischen Handy und Box ist unverschlüsselt. Jedes
-  Gerät im Heimnetz, auch smarte Steckdosen, Kameras oder Lautsprecher, könnte PIN und
-  Admin-Passwort bei der Eingabe mitlesen. Betreiben Sie die Box nur in einem vertrauenswürdigen
-  Heimnetz.
+- **HTTPS nur nach Einrichtung:** Ohne Zertifikat (Standard, und immer bei der ersten
+  Einrichtung) ist die Verbindung zwischen Handy und Box unverschlüsselt. Jedes Gerät im
+  Heimnetz könnte PIN und Admin-Passwort mitlesen. Richten Sie HTTPS ein
+  ([betrieb.md](betrieb.md#https-einrichten)). Auch danach bleiben Einrichtungs-WLAN und
+  Reset-Taste unverschlüsselt, und der allererste Aufruf von http://auszugsbox.local kann
+  umgelenkt werden, bis der Browser die sichere Adresse kennt (HSTS).
 - **Erste Einrichtung ohne Passwort:** Bis das Admin-Passwort gesetzt ist, kann jeder im Heimnetz
   den Assistenten öffnen.
 - **Drucker per mDNS-Name:** Die Box merkt sich den Drucker unter seinem Netzwerknamen, nicht

@@ -115,14 +115,36 @@ def collect(cfg, hotspot, full=True):
                            "Ein Drucker mit verschlüsselter Verbindung (ipps) ist sicherer."))
     items += [
         _item("bank", "ok", "Verbindung zur Bank", "Immer verschlüsselt (TLS)"),
-        _item("web", "note", "Diese Weboberfläche", "Im Heimnetz unverschlüsselt (HTTP)",
-              "PIN nur im vertrauenswürdigen Netz eingeben."),
+        _web_item(),
     ]
     if full:
         items.append(_item("devices", "info", "Geräte im Netz",
                            "Unbekannt" if devices is None else
                            f"{devices} Gerät{'e' if devices != 1 else ''} zuletzt gesehen"))
     return items
+
+
+def _web_item():
+    from common import tls
+    st = tls.status()
+    if st["active"] and st["verified"]:
+        until = st["not_after"].strftime("%d.%m.%Y")
+        if st["days_left"] < tls.WARN_DAYS:
+            return _item("web", "bad" if st["days_left"] < 3 else "warn", "Diese Weboberfläche",
+                         f"Zertifikat läuft am {until} ab",
+                         "Die automatische Erneuerung klappt nicht"
+                         + (f" ({st['last_error']})" if st["last_error"] else "")
+                         + ". Bitte eine Fachperson fragen.")
+        return _item("web", "ok", "Diese Weboberfläche",
+                     f"Verschlüsselt (HTTPS, https://{st['domain']}, Zertifikat bis {until})")
+    if st["active"]:
+        return _item("web", "warn", "Diese Weboberfläche",
+                     "Zertifikat vorhanden, noch nicht benutzt",
+                     f"Öffnen Sie einmal https://{st['domain']} – danach ist nur noch die "
+                     "verschlüsselte Verbindung erlaubt.")
+    return _item("web", "note", "Diese Weboberfläche", "Im Heimnetz unverschlüsselt (HTTP)",
+                 "Richten Sie HTTPS mit einem kostenlosen Let's-Encrypt-Zertifikat ein (unten). "
+                 "Bis dahin PIN nur im vertrauenswürdigen Netz eingeben.")
 
 
 def overall(items):

@@ -1,0 +1,277 @@
+"""HTTPS with a Let's Encrypt certificate (common/tls.py, scripts/tls_root.py, assistant)."""
+import datetime
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from test_assistant import client, csrf, env, helper, hotspot, login, set_flag, write_config  # noqa: F401
+
+from assistant import app as appmod
+from assistant import security, system
+from common import tls
+
+REPO = Path(__file__).resolve().parent.parent
+DOMAIN = "meier.dedyn.io"
+TOKEN = "tok-ABCdef123456"
+
+
+def make_cert(names=(DOMAIN,), days=60):
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, names[0])]))
+            .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test CA")]))
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=days))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), False)
+            .sign(key, hashes.SHA256()))
+    return (cert.public_bytes(serialization.Encoding.PEM),
+            key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                              serialization.NoEncryption()))
+
+
+def install(domain=DOMAIN, days=60, names=None, error=""):
+    live = tls.live()
+    live.mkdir(parents=True, exist_ok=True)
+    c, k = make_cert(names or (domain,), days)
+    (live / "cert.pem").write_bytes(c)
+    (live / "key.pem").write_bytes(k)
+    (live / "state.json").write_text(json.dumps({"domain": domain, "provider": "desec",
+                                                 "last_error": error}))
+    appmod._tls_cache["v"] = None
+
+
+@pytest.fixture(autouse=True)
+def frisch():
+    appmod._tls_cache["v"] = None
+    yield
+    appmod._tls_cache["v"] = None
+
+
+# ---------- status ----------
+
+def test_ohne_zertifikat_inaktiv():
+    assert tls.status() == {"domain": "", "provider": "", "active": False, "verified": False,
+                            "not_after": None, "days_left": None, "last_error": ""}
+
+
+def test_gueltiges_zertifikat_aktiv_aber_noch_nicht_bestaetigt():
+    install()
+    st = tls.status()
+    assert st["active"] and not st["verified"] and st["days_left"] in (59, 60)
+
+
+def test_zertifikat_fuer_anderen_namen_oder_abgelaufen_gilt_nicht():
+    install(names=("andere.dedyn.io",))
+    assert not tls.status()["active"]
+    install(days=-1)
+    assert not tls.status()["active"]
+
+
+def test_kaputte_state_datei():
+    install()
+    (tls.live() / "state.json").write_text('{"domain": "../../etc"}')
+    assert not tls.status()["active"]
+
+
+# ---------- assistant ----------
+
+def https_client(**env_):
+    return client(base=f"https://{DOMAIN}", **env_)
+
+
+def test_ohne_https_bleibt_alles_wie_bisher():
+    write_config()
+    r = client().get("/")
+    assert r.status_code == 200 and "Strict-Transport-Security" not in r.headers
+
+
+def test_erster_https_aufruf_bestaetigt_und_ab_dann_nur_noch_https():
+    write_config()
+    install()
+    assert client().get("/").status_code == 200        # noch nicht bestätigt: HTTP geht
+    r = https_client().get("/")
+    assert r.status_code == 200
+    assert r.headers["Strict-Transport-Security"] == "max-age=31536000"
+    assert tls.status()["verified"]
+    r = client().get("/admin?x=1")
+    assert r.status_code == 302 and r.headers["Location"] == f"https://{DOMAIN}/admin?x=1"
+    # Formulare (Passwort, PIN) nie mehr über HTTP
+    r = client().post("/admin", data={"pw": "geheim-123"})
+    assert r.status_code == 403 and f"https://{DOMAIN}" in r.get_data(as_text=True)
+
+
+def test_session_cookie_ueber_https_mit_secure():
+    write_config()
+    install()
+    c = https_client()
+    r = login(c)
+    cookie = [h for h in r.headers.getlist("Set-Cookie") if h.startswith("session=")][0]
+    assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+
+
+def test_fremder_host_auch_mit_https_abgelehnt():
+    write_config()
+    install()
+    assert client(base="https://boese.example").get("/").status_code == 403
+
+
+def test_hotspot_und_reset_taste_bleiben_per_http_erreichbar(hotspot):  # noqa: F811
+    write_config()
+    install()
+    tls.mark_verified(DOMAIN)
+    r = client(base="http://10.42.0.1", REMOTE_ADDR="10.42.0.23").get("/")
+    assert r.status_code != 302
+    hotspot.unlink()
+    set_flag("button")
+    r = client().get("/")
+    assert not (r.status_code == 302 and r.headers["Location"].startswith("https://"))
+    set_flag("admin")  # vom Admin gestartet: weiter nur HTTPS
+    r = client().get("/")
+    assert r.status_code == 302 and r.headers["Location"].startswith(f"https://{DOMAIN}")
+
+
+def test_admin_holt_zertifikat_token_nur_per_stdin(monkeypatch):
+    write_config()
+    calls = []
+
+    def run(action, arg=None, psk=None, timeout=120):
+        calls.append((action, arg, psk, timeout))
+        return '{"ok": true, "error": ""}\n'
+
+    monkeypatch.setattr(system, "run", run)
+    c = client()
+    login(c)
+    r = c.post("/admin/https", data={"domain": "Meier.dedyn.io.", "provider": "desec",
+                                     "token": TOKEN, "email": "it@example.org",
+                                     "csrf": csrf(c, "/admin")})
+    assert r.status_code == 200 and "Zertifikat erhalten" in r.get_data(as_text=True)
+    action, arg, psk, timeout = calls[-1]
+    assert action == "tls-setup" and arg == ["meier.dedyn.io", "desec", "it@example.org"]
+    assert psk == TOKEN
+    assert TOKEN not in " ".join(arg) and timeout >= 600
+
+
+def test_admin_formular_prueft_eingaben(monkeypatch):
+    write_config()
+    monkeypatch.setattr(system, "run", lambda *a, **k: pytest.fail("Helper darf nicht laufen"))
+    c = client()
+    login(c)
+    r = c.post("/admin/https", data={"domain": "x", "provider": "boese", "token": "kurz",
+                                     "email": "kein-mail", "csrf": csrf(c, "/admin")})
+    html = r.get_data(as_text=True)
+    assert r.status_code == 400
+    for text in ("meier.dedyn.io", "Anbieter auswählen", "Token", "gültige E-Mail-Adresse"):
+        assert text in html
+
+
+def test_fehler_von_lets_encrypt_wird_angezeigt(monkeypatch):
+    write_config()
+    fehler = "deSEC hat die Adresse nicht übernommen"
+    monkeypatch.setattr(system, "run", lambda *a, **k: json.dumps({"ok": False, "error": fehler}))
+    c = client()
+    login(c)
+    r = c.post("/admin/https", data={"domain": DOMAIN, "provider": "desec", "token": TOKEN,
+                                     "email": "it@example.org", "csrf": csrf(c, "/admin")})
+    assert r.status_code == 400 and fehler in r.get_data(as_text=True)
+
+
+def test_sicherheitsampel():
+    item = lambda: [i for i in security.collect({}, False, full=False) if i["key"] == "web"][0]  # noqa: E731
+    assert item()["level"] == "note"
+    install()
+    assert item()["level"] == "warn" and "noch nicht benutzt" in item()["text"]
+    tls.mark_verified(DOMAIN)
+    assert item()["level"] == "ok" and "HTTPS" in item()["text"]
+    install(days=10, error="Let's Encrypt: rate limited")
+    tls.mark_verified(DOMAIN)
+    i = item()
+    assert i["level"] == "warn" and "rate limited" in i["todo"]
+
+
+def test_https_server_nur_mit_zertifikat():
+    pytest.importorskip("cheroot")
+    from assistant.__main__ import https_server
+    app = appmod.create_app()
+    assert https_server(app, 8443) is None
+    install()
+    srv = https_server(app, 8443)
+    assert srv is not None and srv.ssl_adapter is not None
+
+
+# ---------- root part ----------
+
+def tls_root(*args, stdin="", **env_):
+    import os
+    e = {k: v for k, v in os.environ.items() if not k.startswith("AUSZUGSDRUCK_TEST_")}
+    e.update(env_)
+    return subprocess.run([sys.executable, str(REPO / "scripts/tls_root.py"), *args], input=stdin,
+                          capture_output=True, text=True, env=e, timeout=60)
+
+
+@pytest.mark.parametrize("domain,provider,email,token,fehler", [
+    ("meier", "desec", "a@b.de", TOKEN, "Name ist ungültig"),
+    ("../etc/x.de", "desec", "a@b.de", TOKEN, "Name ist ungültig"),
+    (DOMAIN, "exec", "a@b.de", TOKEN, "Unbekannter DNS-Anbieter"),   # nur im Test mit ACME
+    (DOMAIN, "desec", "a b@c", TOKEN, "E-Mail"),
+    (DOMAIN, "desec", "-", TOKEN, "E-Mail"),
+    (DOMAIN, "desec", "a@b.de", "kurz", "Token"),
+    (DOMAIN, "desec", "a@b.de", "tok\nLD_PRELOAD=/x", "Token"),
+])
+def test_root_teil_prueft_alles_selbst(domain, provider, email, token, fehler):
+    r = tls_root("setup", domain, provider, email, stdin=token)
+    assert r.returncode == 0 and fehler in json.loads(r.stdout)["error"]
+    assert not (tls.base() / "privat").exists()
+
+
+def test_root_teil_mit_falschem_lego(tmp_path):
+    lego = tmp_path / "lego"
+    lego.write_text("#!/bin/sh\necho \"$@\" > \"$HOME/args\"; env > \"$HOME/env\"\n"
+                    "echo 'acme: error: 403 :: urn:ietf:params:acme:error:unauthorized' >&2\n"
+                    "exit 1\n")
+    lego.chmod(0o755)
+    r = tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN,
+                 AUSZUGSDRUCK_LEGO=str(lego))
+    res = json.loads(r.stdout)
+    assert not res["ok"] and "unauthorized" in res["error"]
+    privat = tls.base() / "privat"
+    assert oct((privat / "config.json").stat().st_mode & 0o777) == "0o600"
+    assert oct(privat.stat().st_mode & 0o777) == "0o700"
+    args = (privat / "args").read_text()
+    assert TOKEN not in args and "--dns cloudflare" in args and f"--domains {DOMAIN}" in args
+    zeilen = (privat / "env").read_text().splitlines()
+    env_ = dict(line.split("=", 1) for line in zeilen if "=" in line)
+    assert env_["CLOUDFLARE_DNS_API_TOKEN"] == TOKEN and "LD_PRELOAD" not in env_
+    state = json.loads((tls.live() / "state.json").read_text())
+    assert "unauthorized" in state["last_error"] and TOKEN not in json.dumps(state)
+
+
+def test_renew_ohne_einrichtung_tut_nichts():
+    r = tls_root("renew")
+    assert r.returncode == 0 and json.loads(r.stdout)["ok"]
+
+
+def test_dyndns_urls():
+    sys.path.insert(0, str(REPO / "scripts"))
+    import tls_root as tr
+    url, headers = tr.dyndns_request("desec", DOMAIN, TOKEN, "192.168.178.20")
+    assert url.startswith("https://update.dedyn.io/?hostname=meier.dedyn.io&myipv4=192.168.178.20")
+    assert headers == {"Authorization": f"Token {TOKEN}"} and TOKEN not in url
+    url, _ = tr.dyndns_request("duckdns", "meier.duckdns.org", TOKEN, "192.168.178.20")
+    assert url.startswith("https://www.duckdns.org/update?domains=meier&")
+    assert "ip=192.168.178.20" in url
+
+
+def test_helper_reicht_nur_gepruefte_argumente_weiter():
+    text = (REPO / "scripts/helper").read_text()
+    assert 'cd "$APP" && "$PY" -I scripts/tls_root.py setup "$1" "$2" "$3"' in text
+    assert "tls-renew | tls-off)" in text
+    assert (REPO / "scripts/systemd/auszugsdruck-tls.service").read_text().count(
+        "ExecStart=/usr/local/lib/auszugsdruck/helper tls-renew") == 1

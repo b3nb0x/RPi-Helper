@@ -23,7 +23,7 @@ def test_base_ruleset_has_no_setup_ports():
     assert "wl*" not in base and "reject" not in base
     # the hotspot chain is jumped to last: web UI/SSH accepts come first, the policy drops after
     inp = base.split("chain input", 1)[1].split("chain hotspot", 1)[0]
-    assert inp.index("tcp dport { 22, 80 }") < inp.index("jump hotspot")
+    assert inp.index("tcp dport { 22, 80, 443 }") < inp.index("jump hotspot")
     assert re.search(r"chain hotspot \{\s*\}", base)  # empty by default
 
 

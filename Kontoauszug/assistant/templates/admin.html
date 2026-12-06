@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import csrf_field with context %}
+{% from "macros.html" import field, csrf_field with context %}
 {% block title %}Einstellungen{% endblock %}
 {% block main %}
 <h1>Für Vertrauenspersonen</h1>
@@ -21,5 +21,27 @@
 {{ action("ssh", "SSH ausschalten" if ssh else "SSH einschalten", "Fernzugang für Fachleute. Jetzt: " ~ ("an" if ssh else "aus") ~ ".") }}
 {{ action("neustart", "Box neu starten", "Dauert etwa zwei Minuten.") }}
 {{ action("abmelden", "Abmelden", "Danach braucht es wieder das Passwort.") }}
+<h2 id="https">Verschlüsselte Verbindung (HTTPS)</h2>
+{% if tls.active %}
+<p>Zertifikat für <strong>{{ tls.domain }}</strong> von Let's Encrypt, gültig bis {{ tls.not_after.strftime("%d.%m.%Y") }}. Es wird automatisch erneuert.{% if not tls.verified %} Öffnen Sie einmal <a href="https://{{ tls.domain }}/admin">https://{{ tls.domain }}</a>.{% endif %}</p>
+{% if tls.last_error %}<p class="error" role="alert">Letzte Erneuerung: {{ tls.last_error }}</p>{% endif %}
+{{ action("https-aus", "HTTPS ausschalten", "Zurück zu http://auszugsbox.local (unverschlüsselt).") }}
+{% else %}
+<p>Mit HTTPS kann im Heimnetz niemand PIN und Passwort mitlesen. Die Box braucht dafür einen eigenen Namen im Internet, zum Beispiel kostenlos bei <a href="https://desec.io">deSEC</a> (meier.dedyn.io) oder <a href="https://www.duckdns.org">DuckDNS</a>, und den Zugangsschlüssel (Token) dieses Anbieters. Die Box holt damit ein kostenloses Zertifikat von Let's Encrypt; sie ist aus dem Internet weiter nicht erreichbar. Anleitung: docs/betrieb.md, Abschnitt HTTPS.</p>
+{% if tls.last_error %}<p class="error" role="alert">Letzter Versuch: {{ tls.last_error }}</p>{% endif %}
+<form method="post" action="{{ url_for('main.admin_action', action='https') }}" novalidate>{{ csrf_field() }}
+{{ field("domain", "Name der Box im Internet", errors, help="Zum Beispiel meier.dedyn.io", value=form.domain or tls.domain, attrs='autocomplete="off" maxlength="253" spellcheck="false"') }}
+<div class="field{% if errors.provider %} has-error{% endif %}">
+  <label for="provider">DNS-Anbieter</label>
+  {% if errors.provider %}<p class="error" role="alert">{{ errors.provider }}</p>{% endif %}
+  <select id="provider" name="provider">
+  {% for key, p in providers.items() %}<option value="{{ key }}"{% if (form.provider or tls.provider) == key %} selected{% endif %}>{{ p[0] }}</option>
+  {% endfor %}</select>
+</div>
+{{ field("token", "Zugangsschlüssel (Token) des Anbieters", errors, help="Wird nur auf der Box gespeichert, für die Erneuerung alle zwei Monate.", type="password", attrs='autocomplete="off" maxlength="300"') }}
+{{ field("email", "E-Mail-Adresse für Let's Encrypt", errors, help="Pflichtangabe des Zertifikat-Dienstes.", type="email", value=form.email, attrs='autocomplete="email" maxlength="254" required') }}
+<button type="submit" class="button">Zertifikat holen (dauert bis zu fünf Minuten)</button>
+</form>
+{% endif %}
 <p><a class="button secondary" href="/">← Zur Startseite</a></p>
 {% endblock %}
