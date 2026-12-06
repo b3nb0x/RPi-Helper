@@ -29,7 +29,7 @@ GPIO 17, eine Uhr.
    erscheint „Auszugsbox-Setup“? (Erwartung: etwa 2 Minuten.)
 4. [ ] **Auf der Konsole prüfen** (nach Schritt 11, siehe oben):
    - `systemctl status auszugsdruck-firstboot auszugsdruck-assistant` → beide ohne Fehler
-   - `sudo nft list ruleset` → eingehend nur 80/22 aus privaten Netzen, mDNS
+   - `sudo nft list ruleset` → eingehend nur 80/443/22 aus privaten Netzen, mDNS
    - `sudo nft list chain inet filter hotspot` → Kette ist **leer** (DHCP/DNS nur während des
      Setup-WLANs offen)
    - `ls -l /run/auszugsdruck/device.key` → vorhanden, `-rw-r----- root auszugsdruck`
