@@ -128,6 +128,11 @@ def collect(cfg, hotspot, full=True):
 def _web_item():
     from common import tls
     st = tls.status()
+    if st["domain"] and not st["active"] and not st["eingerichtet"]:
+        return _item("web", "note", "Diese Weboberfläche", "Im Heimnetz unverschlüsselt (HTTP)",
+                     "Die Einrichtung von HTTPS hat nicht geklappt"
+                     + (f" ({st['last_error']})" if st["last_error"] else "")
+                     + ". Unten erneut versuchen oder HTTPS ausschalten.")
     if st["domain"] and not st["active"]:
         # set up, but expired or wrong: forms are accepted over HTTP again, so say so loudly
         return _item("web", "bad", "Diese Weboberfläche", "HTTPS eingerichtet, aber Zertifikat "

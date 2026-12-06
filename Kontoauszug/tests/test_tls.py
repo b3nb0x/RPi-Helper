@@ -63,7 +63,8 @@ def frisch(monkeypatch):
 
 def test_ohne_zertifikat_inaktiv():
     assert tls.status() == {"domain": "", "provider": "", "active": False, "verified": False,
-                            "not_after": None, "days_left": None, "last_error": "", "checked": None}
+                            "not_after": None, "days_left": None, "last_error": "", "checked": None,
+                            "eingerichtet": False}
 
 
 def test_gueltiges_zertifikat_aktiv_aber_noch_nicht_bestaetigt():
@@ -304,6 +305,38 @@ def test_https_laeuft_heisst_es_lauscht_jemand_auf_443(monkeypatch):
     finally:
         s.close()
     assert not appmod._https_probe()
+
+
+def test_timeout_auf_443_hebt_die_sperre_nicht_auf(monkeypatch):
+    import socket
+    monkeypatch.setattr(tls, "https_listening", ECHT_LISTENING)
+
+    def haengt(*a, **k):
+        raise TimeoutError
+    monkeypatch.setattr(socket, "create_connection", haengt)
+    assert tls.https_listening()
+
+
+def test_gescheiterte_erste_einrichtung_ist_nicht_rot(tmp_path):
+    lego, _, _ = fake_lego(tmp_path, fail=True)
+    r = tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego)
+    assert not json.loads(r.stdout)["ok"]
+    st = tls.status()
+    assert st["domain"] == DOMAIN and not st["eingerichtet"]
+    item = [i for i in security.collect({}, False, full=False) if i["key"] == "web"][0]
+    assert item["level"] == "note" and "rateLimited" in item["todo"]
+    write_config()
+    c = client()
+    login(c)
+    assert "HTTPS ausschalten" in c.get("/admin").get_data(as_text=True)
+
+
+def test_ausschalten_meldet_gescheitertes_neuladen(tmp_path):
+    lego, _, _ = fake_lego(tmp_path)
+    tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego,
+             AUSZUGSDRUCK_TEST_NGINX_CMD=fake_nginx(tmp_path))
+    r = tls_root("off", AUSZUGSDRUCK_TEST_NGINX_CMD=fake_nginx(tmp_path, reload_rc=1))
+    assert r.returncode == 1 and not json.loads(r.stdout)["ok"]
 
 
 def test_nginx_vorlagen():

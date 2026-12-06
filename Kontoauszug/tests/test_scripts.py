@@ -291,6 +291,7 @@ UNITS = {
     "auszugsdruck-tls.service": {"Unit": ["ConditionPathExists"],
                                  "Service": ["ExecStart", "NoNewPrivileges"]},
     "auszugsdruck-tls.timer": {"Timer": ["OnCalendar", "Persistent"]},
+    "auszugsdruck-web-fallback.service": {"Service": ["ExecStart", "Type"]},
 }
 
 
@@ -550,4 +551,16 @@ def test_startet_nginx_nicht_uebernimmt_der_assistent_port_80(tmp_path):
     r, log, dropin = _rollback(tmp_path, alt_mit_nginx=True, nginx_startet=False)
     assert r.returncode == 0 and "serves port 80" in r.stderr
     assert dropin.exists()
+    assert "disable --now nginx.service" in log.splitlines()  # nicht wieder beim Booten
     assert log.splitlines()[-1] == "restart auszugsdruck-assistant.service"
+
+
+def test_nginx_scheitert_beim_booten_fallback_uebernimmt():
+    dropin = (SCRIPTS / "nginx/nginx-service.conf").read_text()
+    assert "OnFailure=auszugsdruck-web-fallback.service" in dropin
+    ohne = (SCRIPTS / "nginx/ohne-nginx.conf").read_text()
+    assert "Conflicts=nginx.service" in ohne and "AUSZUGSDRUCK_PORT=80" in ohne
+    helper = (SCRIPTS / "helper").read_text()
+    teil = helper[helper.index("web-fallback)"):helper.index("tls-renew | tls-off")]
+    assert '-z ${SUDO_USER:-}' in teil and "systemctl disable nginx.service" in teil
+    assert "restart auszugsdruck-assistant.service" in teil

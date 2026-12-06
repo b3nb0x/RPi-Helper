@@ -29,6 +29,7 @@
 {% else %}
 <p>Mit HTTPS kann im Heimnetz niemand PIN und Passwort mitlesen. Die Box braucht dafür einen eigenen Namen im Internet, zum Beispiel kostenlos bei <a href="https://desec.io">deSEC</a> (meier.dedyn.io) oder <a href="https://www.duckdns.org">DuckDNS</a>, und den Zugangsschlüssel (Token) dieses Anbieters. Die Box holt damit ein kostenloses Zertifikat von Let's Encrypt; sie ist aus dem Internet weiter nicht erreichbar. Anleitung: docs/betrieb.md, Abschnitt HTTPS.</p>
 {% if tls.last_error %}<p class="error" role="alert">Letzter Versuch: {{ tls.last_error }}</p>{% endif %}
+{% if tls.domain %}{{ action("https-aus", "HTTPS ausschalten", "Verwirft Name und Token auf der Box. Löschen Sie den Token auch beim DNS-Anbieter.") }}{% endif %}
 <form method="post" action="{{ url_for('main.admin_action', action='https') }}" novalidate>{{ csrf_field() }}
 {{ field("domain", "Name der Box im Internet", errors, help="Zum Beispiel meier.dedyn.io", value=form.domain or tls.domain, attrs='autocomplete="off" maxlength="253" spellcheck="false"') }}
 <div class="field{% if errors.provider %} has-error{% endif %}">

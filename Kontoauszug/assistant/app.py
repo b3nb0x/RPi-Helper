@@ -1161,8 +1161,8 @@ def admin_action(action):
             system.run("tls-off")
             tls.clear_verified()
             _tls_cache["v"] = None
-            return msg("HTTPS ist ausgeschaltet", "Die Box startet die Weboberfläche neu und ist "
-                       "danach wieder unter http://auszugsbox.local erreichbar.",
+            return msg("HTTPS ist ausgeschaltet", "Die Box ist jetzt wieder unter "
+                       "http://auszugsbox.local erreichbar (unverschlüsselt).",
                        links=[("http://auszugsbox.local/", "Zur Startseite")])
         if action == "assistent":
             system.run("setup-mode")

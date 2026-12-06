@@ -225,6 +225,17 @@ tls-setup)
 	[[ $3 =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ && ${#3} -le 254 ]] || die 65 "invalid e-mail"
 	cd "$APP" && "$PY" -I scripts/tls_root.py setup "$1" "$2" "$3"
 	;;
+web-fallback)
+	# only systemd (OnFailure of nginx.service), never via sudo from the service user:
+	# it switches HTTPS off
+	[[ $# -eq 0 && -z ${SUDO_USER:-} ]] || die 64 "web-fallback is run by systemd only"
+	echo "helper: nginx does not start; the assistant serves port 80 (no HTTPS)" >&2
+	install -D -m 0644 "$APP/scripts/nginx/ohne-nginx.conf" \
+		/etc/systemd/system/auszugsdruck-assistant.service.d/ohne-nginx.conf
+	systemctl disable nginx.service 2>/dev/null || true
+	systemctl daemon-reload
+	systemctl restart auszugsdruck-assistant.service
+	;;
 tls-renew | tls-off | tls-nginx-check)
 	[[ $# -eq 0 ]] || die 64 "$action takes no arguments"
 	cd "$APP" && "$PY" -I scripts/tls_root.py "${action#tls-}"

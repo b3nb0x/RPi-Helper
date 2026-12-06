@@ -61,7 +61,7 @@ def status(now=None):
     active: certificate and key (live/pair.pem) present, for the configured name, not expired.
     domain set but not active: HTTPS was set up and is broken (expired, wrong name)."""
     st = {"domain": "", "provider": "", "active": False, "verified": False, "not_after": None,
-          "days_left": None, "last_error": "", "checked": None}
+          "days_left": None, "last_error": "", "checked": None, "eingerichtet": False}
     try:
         data = json.loads((live() / "state.json").read_text())
     except (OSError, ValueError):
@@ -71,6 +71,7 @@ def status(now=None):
     st["domain"] = data["domain"]
     st["provider"] = data.get("provider") if data.get("provider") in PROVIDERS else ""
     st["last_error"] = str(data.get("last_error") or "")[:300]
+    st["eingerichtet"] = data.get("eingerichtet", True) is True
     try:
         st["checked"] = datetime.fromisoformat(data["checked"])
     except (KeyError, TypeError, ValueError):
@@ -117,8 +118,10 @@ def https_listening():
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.5):
             return True
-    except OSError:
+    except ConnectionRefusedError:
         return False
+    except OSError:  # timeout, nginx busy (e.g. flooded from the LAN): keep HTTPS-only
+        return True
 
 
 def down_path():

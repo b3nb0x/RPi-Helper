@@ -24,9 +24,11 @@ restart() {
 	if [[ ! -e $DROPIN ]] && systemctl -q is-enabled nginx.service 2>/dev/null; then
 		if ! systemctl restart nginx.service || ! systemctl -q is-active nginx.service; then
 			# nobody would listen on port 80 (SSH is off by default): the assistant takes it
-			echo "update.sh: nginx does not start; the assistant serves port 80 (no HTTPS)" >&2
+			echo "update.sh: WARNING: nginx does not start; the assistant serves port 80 (no HTTPS)." \
+				"Next update.sh tries nginx again. Reason:" >&2
+			/usr/sbin/nginx -t 2>&1 | tail -n 3 >&2 || true
 			install -D -m 0644 "$APP/scripts/nginx/ohne-nginx.conf" "$DROPIN"
-			systemctl stop nginx.service || true
+			systemctl disable --now nginx.service || true # not again at the next boot
 			systemctl daemon-reload
 			systemctl restart auszugsdruck-assistant.service
 		fi

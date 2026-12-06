@@ -1,0 +1,7 @@
+[Unit]
+Description=Auszugsdruck: nginx startet nicht - der Assistent uebernimmt Port 80 (ohne HTTPS)
+# ausgeloest von nginx.service (OnFailure= im Drop-in), auch beim Booten
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/auszugsdruck/helper web-fallback

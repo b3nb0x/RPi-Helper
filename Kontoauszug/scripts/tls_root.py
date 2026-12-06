@@ -192,10 +192,13 @@ def _install_cert(cfg):
     return True
 
 
-def _state(cfg, error=""):
+def _state(cfg, error="", eingerichtet=True):
+    """eingerichtet: HTTPS lief schon einmal (False nur nach einer gescheiterten ersten
+    Einrichtung: dann keine rote Ampel, nur der Fehler)."""
     _dir(tls.live(), 0o750, group=True)
     _write(tls.live() / "state.json", json.dumps({
         "domain": cfg["domain"], "provider": cfg["provider"], "last_error": error,
+        "eingerichtet": eingerichtet,
         "checked": datetime.now(UTC).isoformat(timespec="seconds")}), 0o644)
 
 
@@ -342,7 +345,7 @@ def setup(domain, provider, email, token):
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
         msg = str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}"
         if not old:  # a working HTTPS stays untouched by a failed new attempt
-            _state(cfg, msg)
+            _state(cfg, msg, eingerichtet=False)
         return out(False, msg)
     # only now: the new name and token replace the old ones (atomic writes)
     _write(privat() / "config.json", json.dumps(cfg), 0o600)
@@ -376,7 +379,7 @@ def renew():
                      + (str(e) if isinstance(e, RuntimeError) else type(e).__name__))
     try:
         _lego(cfg, "renew", "--days", str(tls.RENEW_DAYS))
-        changed = _install_cert(cfg)
+        _install_cert(cfg)
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
         msg = str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}"
         _state(cfg, msg)
@@ -384,7 +387,7 @@ def renew():
         return _fail(msg)
     _state(cfg, dns_error)
     # every day, not only on a new certificate: an expired one must leave nginx too
-    down = nginx_apply(reload=True if changed else "auto")
+    down = nginx_apply(reload=True)  # daily: also repairs an earlier failed reload
     if down:
         return _fail(down)
     return _fail(dns_error) if dns_error else out(True)
@@ -393,10 +396,12 @@ def renew():
 def off():
     shutil.rmtree(tls.base(), ignore_errors=True)
     nginx_conf().unlink(missing_ok=True)
-    if cmd := _nginx_cmd():
-        _nginx_reload(cmd)
+    if (cmd := _nginx_cmd()) and not _nginx_reload(cmd):
+        out(False, "nginx ließ sich nicht neu laden.")
+        return 1
     if tls.base().exists() or nginx_conf().exists():
-        return out(False, "Nicht alle HTTPS-Dateien ließen sich löschen.")
+        out(False, "Nicht alle HTTPS-Dateien ließen sich löschen.")
+        return 1
     return out(True)
 
 
