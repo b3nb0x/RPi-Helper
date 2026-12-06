@@ -11,6 +11,11 @@
 #    with port 80 only, the assistant stops redirecting
 # Usage: bash tests/e2e_tls.sh <python with the box requirements, e.g. a venv>
 set -euo pipefail
+fehler=0
+erwarte() { # erwarte <muster> <ist> <text>: Bash-Muster gegen den Ist-Wert
+	# shellcheck disable=SC2053  # $1 ist bewusst ein Muster
+	if [[ $2 == $1 ]]; then echo "ok: $3 ($2)"; else echo "FEHLER: $3: '$2', erwartet '$1'"; fehler=1; fi
+}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 PY=${1:?python}
 NET=ka-tls-e2e
@@ -98,19 +103,20 @@ as1000 $NG
 for _ in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:18080/ -H "Host: auszugsbox.local" && break; sleep 0.2; done
 R=(--resolve "$DOMAIN:18443:127.0.0.1" --cacert "$work/pebble-root.pem")
 H=(-s -o /dev/null -w '%{http_code} %{redirect_url}')
-echo "-- Assistent nur lokal: $(ss -ltn | awk '$4 ~ /:8080$/ {print $4}')"
-echo "-- 443-Block: $(grep -c 'listen 18443 ssl' "$work/root/etc/nginx/auszugsdruck/https.conf")"
-echo "-- HTTP über nginx: $(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)"
+erwarte "127.0.0.1:8080" "$(ss -ltn | awk '$4 ~ /:8080$/ {print $4}' | sort -u)" "Assistent nur lokal"
+erwarte 1 "$(grep -c 'listen 18443 ssl' "$work/root/etc/nginx/auszugsdruck/https.conf")" "443-Block geschrieben"
+erwarte "409 " "$(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)" "HTTP über nginx erreicht den Assistenten"
 echo "-- HTTPS über nginx (Zertifikat gegen Pebble-Root geprüft, HSTS vom Assistenten):"
-curl -sS "${R[@]}" -o /dev/null -D - "https://$DOMAIN:18443/" | grep -iE '^HTTP|strict-transport'
-echo "-- HTTP nach HTTPS ohne Anmeldung (bleibt): $(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)"
+hdr=$(curl -sS "${R[@]}" -o /dev/null -D - "https://$DOMAIN:18443/" | tr -d '\r')
+erwarte "*strict-transport-security: max-age=31536000*" "$(tr '\n' ' ' <<<"$hdr")" "HTTPS über nginx mit HSTS"
+erwarte "409 " "$(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)" "HTTPS ohne Anmeldung schaltet nichts um"
 echo "$DOMAIN" >"$work/root/var/lib/auszugsdruck/tls-verified" # = Anmeldung des Besitzers über https
 sleep 11                                                        # Statuscache
-echo "-- HTTP auf den Namen: $(curl "${H[@]}" -H "Host: $DOMAIN" http://127.0.0.1:18080/admin)"
-echo "-- HTTP auf auszugsbox.local (Hinweisseite): $(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)"
-echo "-- POST über HTTP: $(curl -s -o /dev/null -w '%{http_code}' -H 'Host: auszugsbox.local' -d pw=x http://127.0.0.1:18080/admin)"
-echo "-- gefälschtes X-Forwarded-Proto über HTTP: $(curl "${H[@]}" -H "Host: $DOMAIN" -H 'X-Forwarded-Proto: https' http://127.0.0.1:18080/admin)"
-echo "-- TLS 1.1 abgelehnt: $(curl -s -o /dev/null -w '%{http_code}' --tls-max 1.1 "${R[@]}" "https://$DOMAIN:18443/" || true)"
+erwarte "302 https://$DOMAIN/admin" "$(curl "${H[@]}" -H "Host: $DOMAIN" http://127.0.0.1:18080/admin)" "HTTP auf den Namen leitet um"
+erwarte "200 " "$(curl "${H[@]}" -H 'Host: auszugsbox.local' http://127.0.0.1:18080/admin)" "auszugsbox.local: Hinweisseite"
+erwarte 403 "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: auszugsbox.local' -d pw=x http://127.0.0.1:18080/admin)" "POST über HTTP abgelehnt"
+erwarte "302 https://$DOMAIN/admin" "$(curl "${H[@]}" -H "Host: $DOMAIN" -H 'X-Forwarded-Proto: https' http://127.0.0.1:18080/admin)" "gefälschtes X-Forwarded-Proto wirkungslos"
+erwarte 000 "$(curl -s -o /dev/null -w '%{http_code}' --tls-max 1.1 "${R[@]}" "https://$DOMAIN:18443/" || true)" "TLS 1.1 abgelehnt"
 echo "-- falscher Name: $(curl -s -o /dev/null -w '%{http_code}' --resolve "boese.test:18443:127.0.0.1" --cacert "$work/pebble-root.pem" https://boese.test:18443/ || echo Zertifikatsfehler)"
 echo "== kaputtes Paar (fremder Schlüssel): nginx startet ohne 443, keine Umleitung"
 as1000 $NG -s quit
@@ -118,8 +124,10 @@ sleep 1
 openssl ecparam -name prime256v1 -genkey -noout 2>/dev/null >"$work/fremd.key"
 cat "$work/fremd.key" "$work/root/etc/auszugsdruck-tls/live/cert.pem" >"$work/root/etc/auszugsdruck-tls/live/pair.pem"
 as1000 python3 -I scripts/tls_root.py nginx-check
-echo "-- 443-Block danach: $(ls "$work/root/etc/nginx/auszugsdruck/" | wc -l) Datei(en); down: $(cat "$work/root/etc/auszugsdruck-tls/live/down")"
+erwarte 0 "$(find "$work/root/etc/nginx/auszugsdruck/" -type f | wc -l)" "kaputtes Paar: 443-Block entfernt"
+erwarte "*[emerg]*" "$(cat "$work/root/etc/auszugsdruck-tls/live/down")" "Grund in live/down"
 as1000 $NG
 sleep 11
-echo "-- HTTP auf den Namen: $(curl "${H[@]}" -H "Host: $DOMAIN" http://127.0.0.1:18080/admin)"
-echo "-- 443: $(curl -s -o /dev/null -w '%{http_code}' -k "https://127.0.0.1:18443/" || echo geschlossen)"
+erwarte "409 " "$(curl "${H[@]}" -H "Host: $DOMAIN" http://127.0.0.1:18080/admin)" "ohne 443 keine Umleitung"
+erwarte "000*" "$(curl -s -o /dev/null -w '%{http_code}' -k "https://127.0.0.1:18443/" || true)" "443 geschlossen"
+exit "$fehler"

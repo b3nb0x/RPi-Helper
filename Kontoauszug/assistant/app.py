@@ -417,12 +417,7 @@ _https_cache = {"at": 0.0, "v": False}
 def _https_probe():
     """nginx listens on 443 only with a valid certificate that `nginx -t` accepted
     (scripts/tls_root.py writes that config). Nothing there: HTTPS does not work."""
-    port = int(os.environ.get("AUSZUGSDRUCK_TLS_PORT", "443"))
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-            return True
-    except OSError:
-        return False
+    return tls.https_listening()
 
 
 def https_up():

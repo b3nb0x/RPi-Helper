@@ -153,12 +153,7 @@ if [[ -x /usr/sbin/nginx ]]; then
 	rm -f "$DROPIN"
 	WEB_UNIT=nginx.service
 else
-	install -D -m 0644 /dev/stdin "$DROPIN" <<-'EOF'
-		# written by install.sh: no nginx installed, the assistant serves port 80 itself (no HTTPS)
-		[Service]
-		Environment=AUSZUGSDRUCK_BIND=0.0.0.0 AUSZUGSDRUCK_PORT=80
-		AmbientCapabilities=CAP_NET_BIND_SERVICE
-	EOF
+	install -D -m 0644 "$APP/scripts/nginx/ohne-nginx.conf" "$DROPIN"
 	WEB_UNIT=
 	echo "install.sh: note: nginx is missing; port 80 is served by the assistant, no HTTPS." \
 		"Install it with: apt install nginx, then run install.sh again."

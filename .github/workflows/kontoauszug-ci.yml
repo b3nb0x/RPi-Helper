@@ -47,7 +47,14 @@ jobs:
         run: |
           if command -v systemd-analyze >/dev/null; then
             systemd-analyze verify /etc/systemd/system/auszugsdruck-*.service \
-              /etc/systemd/system/auszugsdruck-*.timer /etc/systemd/system/auszugsdruck-*.path
+              /etc/systemd/system/auszugsdruck-*.timer /etc/systemd/system/auszugsdruck-*.path \
+              nginx.service
           fi
+      - name: nginx accepts the site (Debian's nginx.conf, no 443 block yet)
+        run: |
+          nginx -t
+          test -L /etc/nginx/sites-enabled/auszugsdruck && test ! -e /etc/nginx/sites-enabled/default
+          grep -q 'helper tls-nginx-check' /etc/systemd/system/nginx.service.d/auszugsdruck.conf
+          test ! -e /etc/systemd/system/auszugsdruck-assistant.service.d/ohne-nginx.conf
       - name: Second run (update path, app swap)
         run: AUSZUGSDRUCK_NO_APT=1 bash scripts/install.sh

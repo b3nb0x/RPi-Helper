@@ -110,6 +110,17 @@ def clear_verified():
     verified_path().unlink(missing_ok=True)
 
 
+def https_listening():
+    """Something listens on 127.0.0.1:443: nginx with the 443 block (scripts/tls_root.py)."""
+    import socket
+    port = int(os.environ.get("AUSZUGSDRUCK_TLS_PORT", "443"))
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
 def down_path():
     """Written by the root helper when nginx refused the certificate (no 443 then)."""
     return live() / "down"

@@ -186,7 +186,7 @@ def _install_cert(cfg):
         pass
     _dir(tls.live(), 0o750, group=True)
     # key and chain in ONE file, one rename: a power cut never leaves a mismatched pair
-    _write(tls.live() / "pair.pem", pair, 0o640, group=True)
+    _write(tls.live() / "pair.pem", pair, 0o600)  # only nginx (root) reads the key
     _write(tls.live() / "cert.pem", data_c, 0o644)  # display only (status page)
     (tls.live() / "key.pem").unlink(missing_ok=True)  # layout of earlier test builds
     return True
@@ -220,14 +220,15 @@ def _down(reason):
         (tls.live() / "down").unlink(missing_ok=True)
 
 
-def nginx_apply(reload=True):
+def nginx_apply(reload="auto"):
     """443 only with a valid certificate that nginx accepts; never a config that would stop
-    nginx (and with it port 80). Returns the reason HTTPS is down, "" if it is up, None if
-    there is no nginx (tests without the hook)."""
+    nginx (and with it port 80). reload: True, False or "auto" (when the 443 block changed).
+    Returns the reason HTTPS is down, "" if it is up, None without nginx (tests w/o hook)."""
     cmd = _nginx_cmd()
     if cmd is None:
         return None
     conf, st, reason = nginx_conf(), tls.status(), ""
+    vorher = conf.read_bytes() if conf.is_file() else None
     if st["active"]:
         _dir(conf.parent, 0o755)
         port = TEST.get("AUSZUGSDRUCK_TEST_TLS_PORT", "443")
@@ -244,19 +245,23 @@ def nginx_apply(reload=True):
         conf.unlink(missing_ok=True)
         if st["domain"]:
             reason = "Zertifikat ungültig oder abgelaufen"
+    nachher = conf.read_bytes() if conf.is_file() else None
+    if (reload is True or (reload == "auto" and vorher != nachher)) and not _nginx_reload(cmd):
+        reason = reason or "nginx ließ sich nicht neu laden"
     _down(reason)
-    if reload:
-        _nginx_reload(cmd)
     return reason
 
 
 def _nginx_reload(cmd):
+    """True if nginx took the new configuration."""
     if ROOT:
-        if Path("/run/systemd/system").is_dir():
-            subprocess.run(["systemctl", "reload-or-restart", "nginx.service"],
+        if not Path("/run/systemd/system").is_dir():
+            return True  # image build (chroot): nginx starts with it at boot
+        r = subprocess.run(["systemctl", "reload-or-restart", "nginx.service"],
                            capture_output=True, check=False)
     else:
-        subprocess.run(cmd + ["-s", "reload"], capture_output=True, check=False)
+        r = subprocess.run(cmd + ["-s", "reload"], capture_output=True, check=False)
+    return r.returncode == 0
 
 
 def _error_state(error):
@@ -342,7 +347,7 @@ def setup(domain, provider, email, token):
     # only now: the new name and token replace the old ones (atomic writes)
     _write(privat() / "config.json", json.dumps(cfg), 0o600)
     _state(cfg)
-    if down := nginx_apply():
+    if down := nginx_apply(reload=True):
         return out(False, f"Zertifikat erhalten, aber HTTPS startet nicht: {down}")
     return out(True)
 
@@ -375,10 +380,11 @@ def renew():
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
         msg = str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}"
         _state(cfg, msg)
+        nginx_apply()  # an expired certificate must leave nginx even when renewing fails
         return _fail(msg)
     _state(cfg, dns_error)
     # every day, not only on a new certificate: an expired one must leave nginx too
-    down = nginx_apply(reload=changed or not nginx_conf().is_file())
+    down = nginx_apply(reload=True if changed else "auto")
     if down:
         return _fail(down)
     return _fail(dns_error) if dns_error else out(True)
@@ -403,7 +409,11 @@ def main(argv):
     if argv == ["off"]:
         return off()
     if argv == ["nginx-check"]:
-        nginx_apply(reload=False)  # never fails: nginx must start, with or without 443
+        try:  # never fails: nginx must start, with or without 443
+            nginx_apply(reload=False)
+        except Exception as e:  # noqa: BLE001 - when in doubt, no 443 instead of no nginx
+            nginx_conf().unlink(missing_ok=True)
+            print(f"nginx-check: {type(e).__name__}, 443 removed", file=sys.stderr)
         return 0
     print("usage: tls_root.py setup <domain> <provider> <email> | renew | off | nginx-check",
           file=sys.stderr)

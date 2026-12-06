@@ -113,7 +113,9 @@ dahinter ist nur auf der Box selbst erreichbar. Ein neues Zertifikat lädt nginx
 Nimmt nginx ein Zertifikat nicht an, läuft die Box ohne 443 weiter (Sicherheitsanzeige rot).
 Ältere Boxen, die per `update.sh` ohne Paketinstallation aktualisiert wurden, haben noch kein
 nginx: Dort bedient der Assistent Port 80 selbst und HTTPS fehlt. Nachholen mit
-`sudo apt install nginx` und erneutem `update.sh`.
+`sudo apt install nginx` und erneutem `update.sh`. Startet nginx nach einem Update nicht,
+übernimmt der Assistent Port 80 wieder selbst (Meldung von `update.sh`). Ein
+`update.sh --rollback` auf eine Version vor der Umstellung auf nginx wird abgelehnt.
 
 **Ohne HTTPS weiter erreichbar:** das Einrichtungs-WLAN (dort gibt es kein Internet) und die
 Einrichtung nach der [Reset-Taste](einrichtung.md#reset-taste-wenn-gar-nichts-mehr-geht) (wer sie

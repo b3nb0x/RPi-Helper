@@ -17,6 +17,7 @@ from assistant import security, system
 from common import tls
 
 REPO = Path(__file__).resolve().parent.parent
+ECHT_LISTENING = tls.https_listening  # vor dem Fixture-Ersatz
 DOMAIN = "meier.dedyn.io"
 TOKEN = "tok-ABCdef123456"
 
@@ -53,6 +54,7 @@ def install(domain=DOMAIN, days=60, names=None, error="", checked=None):
 def frisch(monkeypatch):
     appmod._tls_cache["v"] = None
     monkeypatch.setattr(appmod, "https_up", lambda: True)  # Normalfall: nginx lauscht auf 443
+    monkeypatch.setattr(tls, "https_listening", lambda: True)
     yield
     appmod._tls_cache["v"] = None
 
@@ -281,6 +283,7 @@ def test_waitress_nimmt_weiterleitungs_header_nur_von_nginx():
 
 def test_https_laeuft_heisst_es_lauscht_jemand_auf_443(monkeypatch):
     import socket
+    monkeypatch.setattr(tls, "https_listening", ECHT_LISTENING)
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     s.listen(1)
@@ -305,7 +308,8 @@ def test_nginx_vorlagen():
     assert "443" not in site.split("#")[0]
     dropin = (REPO / "scripts/nginx/nginx-service.conf").read_text().splitlines()
     pre = [z for z in dropin if z.startswith("ExecStartPre=")]
-    assert pre[0] == "ExecStartPre=" and "helper tls-nginx-check" in pre[1] and "nginx -t" in pre[2]
+    assert pre[0] == "ExecStartPre=" and pre[1].startswith("ExecStartPre=-/usr/local/lib/")
+    assert "helper tls-nginx-check" in pre[1] and "nginx -t" in pre[2]
     unit = (REPO / "scripts/systemd/auszugsdruck-assistant.service").read_text()
     assert "AUSZUGSDRUCK_BIND=127.0.0.1" in unit and "AmbientCapabilities" not in unit
     inst = (REPO / "scripts/install.sh").read_text()
@@ -379,7 +383,7 @@ def test_einrichtung_erfolgreich_paar_atomar_und_rechte(tmp_path):
     assert json.loads(r.stdout)["ok"], r.stdout + r.stderr
     live, privat = tls.live(), tls.base() / "privat"
     assert (live / "pair.pem").read_bytes() == k + c
-    assert oct((live / "pair.pem").stat().st_mode & 0o777) == "0o640"
+    assert oct((live / "pair.pem").stat().st_mode & 0o777) == "0o600"  # nur nginx (root)
     assert oct(live.stat().st_mode & 0o777) == "0o750"
     assert oct((privat / "config.json").stat().st_mode & 0o777) == "0o600"
     assert tls.status()["active"]
@@ -454,9 +458,10 @@ def test_ausschalten_meldet_reste(monkeypatch, capsys):
     assert not json.loads(capsys.readouterr().out)["ok"]
 
 
-def fake_nginx(tmp_path, t_rc=0):
+def fake_nginx(tmp_path, t_rc=0, reload_rc=0):
     n = tmp_path / "nginx"
     n.write_text(f'#!/bin/sh\necho "$*" >> {tmp_path}/nginx.log\n'
+                 f'[ "$1" = "-s" ] && exit {reload_rc}\n'
                  f'[ "$1" = "-t" ] && {{ [ {t_rc} = 0 ] || '
                  f'{{ echo "nginx: [emerg] cannot load certificate"; echo "test failed"; }} >&2; '
                  f'exit {t_rc}; }}\n'
@@ -501,6 +506,53 @@ def test_nginx_check_nimmt_abgelaufenes_zertifikat_heraus(tmp_path):
     assert r.returncode == 0 and not conf.exists()
     assert "abgelaufen" in (tls.live() / "down").read_text()
     assert not (tmp_path / "nginx.log").exists()  # beim Start kein reload, kein -t ohne 443
+
+
+def test_nginx_check_im_zweifel_ohne_443(tmp_path):
+    install()
+    (tls.live() / "pair.pem").unlink()
+    (tls.live() / "pair.pem").mkdir()  # unlesbar: _write des 443-Blocks klappt, -t nicht
+    conf = Path(str(tls.base().parent.parent) + "/etc/nginx/auszugsdruck/https.conf")
+    conf.parent.mkdir(parents=True)
+    conf.write_text("alt")
+    kaputt = tmp_path / "nginx"
+    kaputt.write_text("#!/bin/sh\nexit 99\n")  # auch ein unerwarteter Fehler
+    kaputt.chmod(0o755)
+    r = tls_root("nginx-check", AUSZUGSDRUCK_TEST_NGINX_CMD=str(kaputt))
+    assert r.returncode == 0 and not conf.exists()
+
+
+def test_gescheitertes_neuladen_wird_gemeldet(tmp_path):
+    lego, _, _ = fake_lego(tmp_path)
+    r = tls_root("setup", DOMAIN, "cloudflare", "a@b.de", stdin=TOKEN, AUSZUGSDRUCK_LEGO=lego,
+                 AUSZUGSDRUCK_TEST_NGINX_CMD=fake_nginx(tmp_path, reload_rc=1))
+    res = json.loads(r.stdout)
+    assert not res["ok"] and "neu laden" in res["error"]
+    assert "neu laden" in (tls.live() / "down").read_text()
+
+
+def test_renew_scheitert_abgelaufenes_zertifikat_verlaesst_nginx(tmp_path, monkeypatch, capsys):
+    sys.path.insert(0, str(REPO / "scripts"))
+    import tls_root as tr
+    install(days=-1)
+    conf = tr.nginx_conf()
+    conf.parent.mkdir(parents=True)
+    conf.write_text("alt")
+    cfg = {"domain": DOMAIN, "provider": "cloudflare", "email": "a@b.de", "token": TOKEN}
+    monkeypatch.setattr(tr, "_load", lambda: cfg)
+    monkeypatch.setattr(tr, "_lego", lambda *a: (_ for _ in ()).throw(RuntimeError("LE weg")))
+    monkeypatch.setattr(tr, "_nginx_cmd", lambda: [fake_nginx(tmp_path)])
+    assert tr.renew() == 1
+    assert not conf.exists()
+    assert (tmp_path / "nginx.log").read_text().splitlines() == ["-s reload"]
+
+
+def test_ampel_rot_wenn_nichts_auf_443_lauscht(monkeypatch):
+    install()
+    tls.mark_verified(DOMAIN)
+    monkeypatch.setattr(tls, "https_listening", lambda: False)
+    item = [i for i in security.collect({}, False, full=False) if i["key"] == "web"][0]
+    assert item["level"] == "bad" and "443" in item["todo"]
 
 
 def test_ausschalten_entfernt_443(tmp_path):

@@ -136,6 +136,8 @@ def _web_item():
                      + (f" ({st['last_error']})" if st["last_error"] else "")
                      + ". Bitte eine Fachperson fragen.")
     down = tls.down_reason() if st["active"] else ""
+    if st["active"] and not down and not tls.https_listening():
+        down = "nginx lauscht nicht auf Port 443"
     if down:
         return _item("web", "bad", "Diese Weboberfläche", "HTTPS startet nicht – Verbindung "
                      "unverschlüsselt", f"Fehler: {down}. Bitte eine Fachperson fragen.")

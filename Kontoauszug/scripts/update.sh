@@ -10,15 +10,38 @@ APP=/opt/auszugsdruck/app
 [[ $EUID -eq 0 || -n ${AUSZUGSDRUCK_TEST:-} ]] || { echo "update.sh: run as root" >&2; exit 1; }
 [[ $# -eq 1 ]] || { echo "usage: update.sh <app.tar.gz | dir> | --rollback" >&2; exit 64; }
 
+DROPIN=/etc/systemd/system/auszugsdruck-assistant.service.d/ohne-nginx.conf
+if [[ -n ${AUSZUGSDRUCK_TEST:-} ]]; then # tests: own paths, fake systemctl in PATH
+	APP=${AUSZUGSDRUCK_TEST_APP:-$APP}
+	DROPIN=${AUSZUGSDRUCK_TEST_DROPIN:-$DROPIN}
+fi
+
 restart() {
 	systemctl daemon-reload
+	# first the assistant (it leaves port 80 when nginx is there), then nginx takes port 80.
+	# restart, not try-restart: after `apt install nginx` nginx may not be running yet.
 	systemctl try-restart auszugsdruck-assistant.service
-	# new nginx site/drop-in from install.sh (restart: the drop-in checks the certificate)
-	systemctl try-restart nginx.service
+	if [[ ! -e $DROPIN ]] && systemctl -q is-enabled nginx.service 2>/dev/null; then
+		if ! systemctl restart nginx.service || ! systemctl -q is-active nginx.service; then
+			# nobody would listen on port 80 (SSH is off by default): the assistant takes it
+			echo "update.sh: nginx does not start; the assistant serves port 80 (no HTTPS)" >&2
+			install -D -m 0644 "$APP/scripts/nginx/ohne-nginx.conf" "$DROPIN"
+			systemctl stop nginx.service || true
+			systemctl daemon-reload
+			systemctl restart auszugsdruck-assistant.service
+		fi
+	fi
 }
 
 if [[ $1 == --rollback ]]; then
 	[[ -d $APP.old ]] || { echo "update.sh: no previous version" >&2; exit 1; }
+	# The previous version predates nginx: its assistant, helper and units do not fit the
+	# installed nginx setup (the box would end up without port 80). Install an older
+	# package with update.sh instead, after removing nginx.
+	if [[ -d $APP/scripts/nginx && ! -d $APP.old/scripts/nginx ]]; then
+		echo "update.sh: rollback across the switch to nginx is not possible" >&2
+		exit 1
+	fi
 	mv -T --exchange "$APP.old" "$APP"
 	restart
 	echo "update.sh: rolled back (the other version is now in $APP.old)"

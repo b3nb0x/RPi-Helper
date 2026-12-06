@@ -497,3 +497,57 @@ def test_firstboot_otp_rule_matches_secrets_py():
     assert m
     assert all(re.search(m.group(1).encode(), chip) for chip in secrets.OTP_CHIPS)
     assert not re.search(m.group(1).encode(), b"brcm,bcm2837")
+
+
+def _rollback(tmp_path, alt_mit_nginx, nginx_startet=True):
+    """update.sh --rollback mit erfundenem App-Ordner und einem systemctl, das protokolliert."""
+    app = tmp_path / "app"
+    for d, nginx in ((app, True), (tmp_path / "app.old", alt_mit_nginx)):
+        (d / "scripts").mkdir(parents=True)
+        if nginx:
+            (d / "scripts/nginx").mkdir()
+            (d / "scripts/nginx/ohne-nginx.conf").write_text("[Service]\n")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    rc = 0 if nginx_startet else 1
+    (bin_ / "systemctl").write_text(
+        f'#!/bin/sh\necho "$*" >> {tmp_path}/systemctl.log\n'
+        f'case "$*" in "restart nginx.service"|"-q is-active nginx.service") exit {rc};; esac\n'
+        'exit 0\n')
+    (bin_ / "systemctl").chmod(0o755)
+    # mv --exchange (coreutils >= 9.5, Debian 13) auch auf älteren Testrechnern
+    (bin_ / "mv").write_text('#!/bin/sh\nif [ "$1 $2" = "-T --exchange" ]; then\n'
+                             '/bin/mv "$3" "$3.x" && /bin/mv "$4" "$3" && '
+                             '/bin/mv "$3.x" "$4"; exit\n'
+                             'fi\nexec /bin/mv "$@"\n')
+    (bin_ / "mv").chmod(0o755)
+    dropin = tmp_path / "dropin/ohne-nginx.conf"
+    r = subprocess.run([str(SCRIPTS / "update.sh"), "--rollback"], capture_output=True, text=True,
+                       env={"PATH": f"{bin_}:/usr/bin:/bin", "AUSZUGSDRUCK_TEST": "1",
+                            "AUSZUGSDRUCK_TEST_APP": str(app),
+                            "AUSZUGSDRUCK_TEST_DROPIN": str(dropin)})
+    log = (tmp_path / "systemctl.log").read_text() if (tmp_path / "systemctl.log").exists() else ""
+    return r, log, dropin
+
+
+def test_rollback_ueber_die_nginx_umstellung_wird_abgelehnt(tmp_path):
+    r, log, _ = _rollback(tmp_path, alt_mit_nginx=False)
+    assert r.returncode == 1 and "not possible" in r.stderr and log == ""
+    assert (tmp_path / "app/scripts/nginx").is_dir()  # nichts getauscht
+
+
+def test_update_startet_nginx_wirklich_neu(tmp_path):
+    r, log, dropin = _rollback(tmp_path, alt_mit_nginx=True)
+    assert r.returncode == 0, r.stderr
+    zeilen = log.splitlines()
+    assert "restart nginx.service" in zeilen  # nicht nur try-restart
+    assert (zeilen.index("try-restart auszugsdruck-assistant.service")
+            < zeilen.index("restart nginx.service"))
+    assert not dropin.exists()
+
+
+def test_startet_nginx_nicht_uebernimmt_der_assistent_port_80(tmp_path):
+    r, log, dropin = _rollback(tmp_path, alt_mit_nginx=True, nginx_startet=False)
+    assert r.returncode == 0 and "serves port 80" in r.stderr
+    assert dropin.exists()
+    assert log.splitlines()[-1] == "restart auszugsdruck-assistant.service"
