@@ -460,6 +460,11 @@ def checks():
         try:
             ipaddress.ip_address(host)
         except ValueError:
+            if (host not in HOSTS and host != st["domain"]
+                    and time.monotonic() - _tls_cache["at"] > 1):
+                # certificate just installed: do not refuse its name for up to 10 s
+                _tls_cache["v"] = None
+                st = tls_state()
             if host not in HOSTS and host != st["domain"]:  # DNS rebinding guard
                 abort(403)
         if (st["active"] and request.is_secure and host == st["domain"] and not st["verified"]

@@ -158,6 +158,17 @@ def test_fremder_host_auch_mit_https_abgelehnt():
     assert client(base="https://boese.example").get("/").status_code == 403
 
 
+def test_name_eines_gerade_installierten_zertifikats_sofort_erlaubt():
+    write_config()
+    alt = tls.status()  # ohne Zertifikat
+    install()
+    import time
+    appmod._tls_cache.update(v=alt, at=time.monotonic() - 2)  # älter als 1 s, jünger als 10 s
+    assert https_client().get("/").status_code == 200
+    appmod._tls_cache.update(v=alt, at=time.monotonic())  # ganz frisch: kein Neulesen
+    assert https_client().get("/").status_code == 403
+
+
 def test_hotspot_und_reset_taste_bleiben_per_http_erreichbar(hotspot):  # noqa: F811
     write_config()
     install()
