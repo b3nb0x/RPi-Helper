@@ -184,14 +184,17 @@ def _run():
     return 0
 
 
-def main():
+BUSY = 3  # another bank dialog holds the lock: nothing was fetched (not a failure, not "ok")
+
+
+def main(wait=0):
     setup_logging("sync")
     try:
-        with lock.locked(0):
+        with lock.locked(wait):
             return _run()
     except lock.Busy:
         log.info("another bank dialog is running, skipping")
-        return 0
+        return BUSY
 
 
 if __name__ == "__main__":

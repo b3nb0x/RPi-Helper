@@ -238,6 +238,11 @@ beginnt erst bei der Bank.
 Ein Passwort brauchen Sie dabei nicht: Wer die Taste drückt, steht ja vor der Box. Das gilt
 höchstens 24 Stunden. Ist die Einrichtung bis dahin nicht fertig, beginnen Sie mit der
 Reset-Taste von vorn.
+
+Die offene Einrichtung gehört dem ersten Browser, der sie im Heimnetz aufruft (bei der
+Ersteinrichtung genauso). Andere Geräte sehen „Einrichtung läuft schon“. Bleibt der erste
+Browser 30 Minuten untätig, oder drücken Sie die Reset-Taste erneut, kann ein anderes Gerät
+übernehmen.
 Ihre bisherigen Bankdaten bleiben gespeichert, bis Sie den Assistenten ganz durchlaufen haben.
 
 Den Taster schließen Sie so an: ein Draht an den Stift **GPIO 17** (Pin 11 der Stiftleiste),

@@ -907,9 +907,12 @@ def step_passwort(w, p):
     return render_template("passwort.html", p=p, errors=errors)
 
 
+SYNC_WAIT = 10 * 60  # setup waits for a scheduled sync instead of reporting success
+
+
 def run_sync():
     from sync import run
-    return run.main()
+    return run.main(wait=SYNC_WAIT)
 
 
 def finish(skip_sync):
@@ -961,6 +964,10 @@ def step_fertig(w, p):
             "Neue Kontoauszüge werden ab jetzt automatisch gedruckt — jeden Tag "
             f"{schedule_time()}.",
             "Sie können diese Seite jetzt schließen."], big=True, step=p, back=False)
+    if job["ok"] and job["value"] == 3:
+        return msg("Die Box ist gerade beschäftigt", "Die Box ruft gerade schon Kontoauszüge ab. "
+                   "Bitte versuchen Sie es in ein paar Minuten noch einmal.",
+                   button=(url_for(".step", name="fertig"), "Nochmal versuchen"), step=p)
     if job["ok"] and job["value"] == 2:
         # The PIN is already saved on disk: reload it instead of asking the user again.
         try:
@@ -1102,11 +1109,31 @@ def secret_key():
     path = paths.STATE_DIR / "flask.key"
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        return path.read_bytes()
+        key = path.read_bytes()
+        if len(key) == 32:
+            return key
+        log.warning("flask.key has %d bytes, regenerating (sessions are reset)", len(key))
+    except FileNotFoundError:
+        pass
+    # A power cut must not leave a short key behind: write a temp file, fsync, rename.
+    tmp = path.with_name(f".flask.key.{os.getpid()}")
+    fd = os.open(tmp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(os.urandom(32))
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        os.link(tmp, path)          # first writer wins if two processes race on a fresh box
+    except FileExistsError:
+        if len(path.read_bytes()) != 32:
+            os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    dfd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
     return path.read_bytes()
 
 

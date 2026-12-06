@@ -112,7 +112,10 @@ def setup_queue(queue, uri, driver):
             model = _hplip_ppd(uri)
         else:
             raise ValueError(f"unknown driver {driver!r}")
-        for args in (["lpadmin", "-p", queue, "-E", "-v", uri, "-m", model],
+        # retry-job: a printer that was off or out of paper must not leave CUPS' default
+        # stop-printer policy behind - the box would report "kein Drucker" for good.
+        for args in (["lpadmin", "-p", queue, "-E", "-v", uri, "-m", model,
+                      "-o", "printer-error-policy=retry-job"],
                      ["lpadmin", "-d", queue]):
             r = _run(args)
             if r.returncode:

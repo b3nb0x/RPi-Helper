@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from common import atomic, paths
 
@@ -13,6 +13,17 @@ MESSAGES = {
 }
 COMPONENTS = ("network", "sync", "printer")
 WORST_FIRST = ("setup", "no_wifi", "bank_unreachable", "tan_required", "no_printer", "ok")
+# Mon..Fri schedule: Friday to Monday is 72 h. Older than this, a stored "ok" no longer means
+# that statements are being fetched (sync hangs, unit failed, timer gone).
+SYNC_MAX_AGE = timedelta(hours=96)
+
+
+def _stale(doc):
+    try:
+        updated = datetime.fromisoformat(doc["updated"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return datetime.now().astimezone() - updated > SYNC_MAX_AGE
 
 
 def write(component, state, message=None, detail=None):
@@ -33,7 +44,11 @@ def overall():
     states = set()
     for c in COMPONENTS:
         try:
-            states.add(json.loads((paths.STATUS_DIR / f"{c}.json").read_text())["state"])
+            doc = json.loads((paths.STATUS_DIR / f"{c}.json").read_text())
+            state = doc["state"]
+            if c == "sync" and state == "ok" and _stale(doc):
+                state = "bank_unreachable"
+            states.add(state)
         except FileNotFoundError:
             pass
         except (ValueError, KeyError, TypeError):

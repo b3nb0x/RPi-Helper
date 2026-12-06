@@ -68,7 +68,9 @@ GPIO 17, eine Uhr.
 15. [ ] **Reset-Taste und Stromausfall.**
     - Taster beim Einstecken halten: Hotspot und Assistent öffnen sich ohne Passwort.
     - Strom während Abruf und während Druck ziehen: Danach keine halben PDFs in `queue/` oder
-      `gedruckt/`, kein Auszug doppelt gedruckt.
+      `gedruckt/`. Ein beim Druck unterbrochener Auszug wird **noch einmal** gedruckt (lieber
+      doppelt als verloren), kein anderer Auszug doppelt.
+    - Zweiter Browser während der offenen Einrichtung: „Einrichtung läuft schon“.
 16. [ ] **Hotspot-Weg, dann Kabel.** Box über das Setup-WLAN einrichten (Schritte 5–6), danach
     ein LAN-Kabel einstecken: `nmcli -t -f NAME,DEVICE connection show --active` zeigt `kabel`,
     `ip route` nimmt die Standardroute über das Kabel (metric 100). Kabel ziehen → weiter über

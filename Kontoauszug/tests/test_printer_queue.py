@@ -125,11 +125,12 @@ def test_lpr_failure_restores_file_and_leaves_no_druckt(env):
     assert "druckt" in env.lpr_calls[0][-1]
 
 
-def test_crash_leftover_is_archived_not_reprinted(env):
+def test_crash_leftover_is_printed_again(env):
+    # a duplicate is better than a lost statement (audit follow-up)
     (paths.STATE_DIR / "druckt").mkdir()
     (paths.STATE_DIR / "druckt" / "old.pdf").write_bytes(b"%PDF old")
-    assert queue.process_queue("q") == (0, 0)
-    assert env.lpr_calls == []
+    assert queue.process_queue("q") == (1, 0)
+    assert len(env.lpr_calls) == 1
     assert next(paths.PRINTED.iterdir()).joinpath("old.pdf").exists()
 
 

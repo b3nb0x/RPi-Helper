@@ -71,7 +71,8 @@ def test_hplip_usb(monkeypatch):
 
 def test_setup_everywhere(calls):
     discover.setup_queue("box", "ipp://h/ipp/print", "everywhere")
-    assert calls == [["lpadmin", "-p", "box", "-E", "-v", "ipp://h/ipp/print", "-m", "everywhere"],
+    assert calls == [["lpadmin", "-p", "box", "-E", "-v", "ipp://h/ipp/print", "-m", "everywhere",
+                      "-o", "printer-error-policy=retry-job"],
                      ["lpadmin", "-d", "box"]]
 
 
@@ -88,7 +89,7 @@ def test_setup_hplip(monkeypatch):
     discover.setup_queue("box", "hp:/usb/HP_LaserJet_1018?serial=X", "hplip")
     assert calls[0] == ["lpinfo", "--make-and-model", "HP LaserJet 1018", "-m"]
     assert calls[1] == ["lpadmin", "-p", "box", "-E", "-v", "hp:/usb/HP_LaserJet_1018?serial=X",
-                        "-m", "drv:///hpcups.drv/hp-lj.ppd"]
+                        "-m", "drv:///hpcups.drv/hp-lj.ppd", "-o", "printer-error-policy=retry-job"]
     assert calls[2] == ["lpadmin", "-d", "box"]
 
 

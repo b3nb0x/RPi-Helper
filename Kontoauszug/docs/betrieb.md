@@ -80,7 +80,8 @@ nach der Fehlersuche wieder aus.
 | `/run/auszugsdruck/device.key` | Geräteschlüssel, bei jedem Start aus dem OTP-Speicher abgeleitet; nur im Arbeitsspeicher |
 | `/var/lib/auszugsdruck/secrets.bin` | Anmeldename, PIN und Bank-Sitzungsdaten, verschlüsselt |
 | `/var/lib/auszugsdruck/queue/` | Auszüge, die auf den Druck warten |
-| `/var/lib/auszugsdruck/druckt/` | Auszug, der gerade gedruckt wird |
+| `/var/lib/auszugsdruck/druckt/` | Auszug, der gerade gedruckt wird (nach Absturz/Stromausfall: zurück in die Warteschlange, wird erneut gedruckt) |
+| `/var/lib/auszugsdruck/setup-claim` | Merker: welcher Browser die offene Einrichtung hält (verfällt nach 30 min ohne Aktivität) |
 | `/var/lib/auszugsdruck/gedruckt/JJJJ-MM/` | gedruckte Auszüge, nach Monat; nach 90 Tagen gelöscht |
 | `/var/lib/auszugsdruck/defekt/` | Dateien, die kein gültiges PDF waren (werden nicht gedruckt) |
 | `/var/lib/auszugsdruck/status/` | Statusdateien `network.json`, `sync.json`, `printer.json` |

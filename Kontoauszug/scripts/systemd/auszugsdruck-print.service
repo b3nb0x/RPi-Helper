@@ -8,6 +8,8 @@ User=auszugsdruck
 Group=auszugsdruck
 WorkingDirectory=/opt/auszugsdruck/app
 ExecStart=/opt/auszugsdruck/venv/bin/python -m printer.run
+# lpr has its own 60 s timeout per file; this only catches a hang elsewhere
+TimeoutStartSec=30min
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

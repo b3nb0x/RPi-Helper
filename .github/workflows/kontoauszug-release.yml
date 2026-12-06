@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no token left in .git/config for later steps
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -41,6 +43,8 @@ jobs:
       FILES: build/stage-auszugsdruck/00-auszugsdruck/files
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no token left in .git/config for later steps
 
       - name: Fetch BLZ directory (Bundesbank + hbci4java, not committed)
         run: python3 build/fetch-blz.py
@@ -79,9 +83,9 @@ jobs:
           image-name: auszugsdruck-box
           stage-list: stage0 stage1 stage2 ./Kontoauszug/build/stage-auszugsdruck
           release: trixie
-          # Branch, not a commit: this action version only fetches refs/heads|tags/<name>
-          # (no SHA). It logs the checked-out pi-gen SHA in the build output.
-          pi-gen-version: arm64
+          # Release tag, not the moving arm64 branch (this action fetches refs/heads|tags only,
+          # no SHA). Tag = pi-gen ac7da68984dee90bee0e581a3dd2af067ec824bd; bump deliberately.
+          pi-gen-version: 2026-12-05-raspios-trixie-arm64
           hostname: auszugsbox
           locale: de_DE.UTF-8
           timezone: Europe/Berlin

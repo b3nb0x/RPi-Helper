@@ -316,11 +316,11 @@ def test_per_statement_tan_message_and_no_persist(setup):
     assert st["message"].startswith("Ihre Bank verlangt für jeden Kontoauszug eine TAN")
 
 
-def test_locked_run_exits_0_without_bank_contact(setup):
+def test_locked_run_exits_busy_without_bank_contact(setup):
     from sync import lock
 
     with lock.locked(0), patch.object(fints_client, "make_client") as mk:
-        assert run.main() == 0
+        assert run.main() == run.BUSY
     mk.assert_not_called()
 
 

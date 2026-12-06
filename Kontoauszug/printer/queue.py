@@ -57,6 +57,11 @@ def _archive(src):
     _move(src, paths.PRINTED / datetime.now().strftime("%Y-%m"))
 
 
+def _requeue(src):
+    log.warning("unterbrochener Druck, wird erneut gedruckt: %s", src.name)
+    _move(src, paths.QUEUE)
+
+
 def _is_pdf(path):
     with open(path, "rb") as f:
         return f.read(4) == b"%PDF"
@@ -81,10 +86,10 @@ def process_queue(queue_name):
     druckt = paths.STATE_DIR / "druckt"
     pdfs = lambda d: sorted(d.glob("*.pdf")) if d.is_dir() else []  # noqa: E731
     try:
-        # Left over from a crash: probably already submitted. A missing print is better than
-        # a statement printed again on every retry.
+        # Left over from a crash or power cut: maybe submitted, maybe not. Print it again -
+        # a duplicate statement is better than a lost one (it is moved back only once).
         for f in pdfs(druckt):
-            _archive(f)
+            _requeue(f)
         files = pdfs(paths.QUEUE)
         if not printer_ready(queue_name):
             status.write("printer", "no_printer", detail={"waiting": len(files)})

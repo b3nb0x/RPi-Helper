@@ -14,7 +14,10 @@ WorkingDirectory=/opt/auszugsdruck/app
 EnvironmentFile=-/etc/default/auszugsdruck
 ExecStart=/opt/auszugsdruck/venv/bin/python -m sync.run
 # exit 2 = new TAN needed: reported in the status file, not a unit failure
-SuccessExitStatus=2
+# exit 3 = another bank dialog was running (setup assistant): skipped, not a failure
+SuccessExitStatus=2 3
+# a hanging bank dialog must not block the next runs (setup waits up to 10 min for the lock)
+TimeoutStartSec=15min
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

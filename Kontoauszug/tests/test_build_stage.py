@@ -139,15 +139,15 @@ def test_packages_exclude_attack_surface():
 
 
 def test_run_sh_writes_product_env(tmp_path):
-    r, rootfs, log = run_stage(tmp_path, "9FA6681DEC0CF3046BFC2F8A6\n")
+    r, rootfs, log = run_stage(tmp_path, "0TESTPRODUCTID0000000000X\n")
     assert r.returncode == 0, r.stderr
     env = rootfs / "etc" / "default" / "auszugsdruck"
-    assert env.read_text() == "AUSZUGSDRUCK_PRODUCT_ID=9FA6681DEC0CF3046BFC2F8A6\n"
+    assert env.read_text() == "AUSZUGSDRUCK_PRODUCT_ID=0TESTPRODUCTID0000000000X\n"
     # root:root 0644, never in the service-writable /etc/auszugsdruck
     assert env.stat().st_mode & 0o777 == 0o644
     assert not (rootfs / "etc" / "auszugsdruck" / "product.env").exists()
     assert "chown root:root /etc/default/auszugsdruck" in log.read_text()
-    assert "9FA6681DEC0CF3046BFC2F8A6" not in r.stdout + r.stderr
+    assert "0TESTPRODUCTID0000000000X" not in r.stdout + r.stderr
 
 
 def test_run_sh_rejects_bad_product_id_without_echoing_it(tmp_path):

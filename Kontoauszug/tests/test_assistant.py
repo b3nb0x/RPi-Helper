@@ -489,7 +489,7 @@ def go_to_tan(c):
 def test_wizard_happy_path(helper, bank, printers, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
     from sync import run
-    monkeypatch.setattr(run, "main", lambda: 0)
+    monkeypatch.setattr(run, "main", lambda wait=0: 0)
     c = client()
     bodies = []
 
@@ -566,7 +566,7 @@ def test_no_tan_medium_skips_the_question(bank):
 
 def test_several_tan_media_ask_and_store_the_choice(bank, printers, helper, monkeypatch):
     from sync import run
-    monkeypatch.setattr(run, "main", lambda: 0)
+    monkeypatch.setattr(run, "main", lambda wait=0: 0)
     bank["media"] = ["Handy Anna", "Handy <b>Ben</b>"]
     c = client()
     token = go_to_tan(c)
@@ -682,7 +682,7 @@ def test_fints_data_expires(bank, monkeypatch):
 
 def test_first_sync_needs_tan_goes_back(helper, bank, printers, monkeypatch):
     from sync import run
-    monkeypatch.setattr(run, "main", lambda: 2)
+    monkeypatch.setattr(run, "main", lambda wait=0: 2)
     c = client()
     token = go_to_tan(c)
     c.get("/schritt/tan")
@@ -702,7 +702,7 @@ def test_first_sync_needs_tan_goes_back(helper, bank, printers, monkeypatch):
 
 def test_admin_tan_only(helper, bank, monkeypatch):
     from sync import run
-    monkeypatch.setattr(run, "main", lambda: 0)
+    monkeypatch.setattr(run, "main", lambda wait=0: 0)
     write_config()
     secrets_store.save({"user_id": "max", "pin": PIN, "customer_id": ""})
     c = client()
