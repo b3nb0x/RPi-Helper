@@ -56,5 +56,16 @@ jobs:
           test -L /etc/nginx/sites-enabled/auszugsdruck && test ! -e /etc/nginx/sites-enabled/default
           grep -q 'helper tls-nginx-check' /etc/systemd/system/nginx.service.d/auszugsdruck.conf
           test ! -e /etc/systemd/system/auszugsdruck-assistant.service.d/ohne-nginx.conf
+      - name: nginx accepts the 443 block as tls_root.py writes it
+        working-directory: /opt/auszugsdruck/app
+        run: |
+          command -v openssl >/dev/null || { apt-get -qq update && apt-get -qq install -y openssl; }
+          mkdir -p /etc/auszugsdruck-tls/live
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+            -subj /CN=meier.dedyn.io -keyout /tmp/k.pem -out /tmp/c.pem
+          cat /tmp/k.pem /tmp/c.pem > /etc/auszugsdruck-tls/live/pair.pem
+          /opt/auszugsdruck/venv/bin/python -c "import sys; sys.path.insert(0, 'scripts'); import tls_root as t; open('/etc/nginx/auszugsdruck/https.conf', 'w').write(t.NGINX_HTTPS.format(port=443, pair='/etc/auszugsdruck-tls/live/pair.pem', proxy=t.PROXY_SNIPPET))"
+          nginx -t
+          rm -rf /etc/nginx/auszugsdruck/https.conf /etc/auszugsdruck-tls
       - name: Second run (update path, app swap)
         run: AUSZUGSDRUCK_NO_APT=1 bash scripts/install.sh
