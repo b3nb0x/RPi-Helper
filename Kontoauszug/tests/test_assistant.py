@@ -397,7 +397,8 @@ def test_hotspot_phase_leaves_rating_for_the_lan_phase(helper, hotspot):
     assert client().get("/").headers["Location"].endswith("/schritt/bank")
 
 
-def test_no_wlan_escape_asks_about_computer(helper):
+def test_no_wlan_escape_asks_about_computer(helper, monkeypatch):
+    monkeypatch.setattr(appmod, "CLAIM_IDLE", -1)  # two browsers in turn (see test_setup_claim)
     c = client()
     page = c.get("/schritt/wlan?kein=1").get_data(as_text=True)
     assert "Computer, der per Kabel am Router hängt?" in page and "Reset-Taste" in page
@@ -797,7 +798,8 @@ def test_wifi_scan_throttled(helper, hotspot, monkeypatch):
     assert len(scans) == 2  # first visit + one rescan, then throttled
 
 
-def test_wizard_store_capped():
+def test_wizard_store_capped(monkeypatch):
+    monkeypatch.setattr(appmod, "CLAIM_IDLE", -1)  # many browsers in turn (see test_setup_claim)
     app = appmod.create_app()
     for _ in range(appmod.MAX_WIZARDS + 5):
         app.test_client().get("/", base_url="http://auszugsbox.local")
@@ -906,6 +908,7 @@ def test_admin_wizard_in_lan_starts_at_bank_step(helper):
 
 def test_eviction_spares_busy_wizards_and_refuses_when_all_busy(monkeypatch):
     monkeypatch.setattr(appmod, "MAX_WIZARDS", 3)
+    monkeypatch.setattr(appmod, "CLAIM_IDLE", -1)  # many browsers in turn (see test_setup_claim)
     app = appmod.create_app()
     now = time.time()
     app.wizards.update({

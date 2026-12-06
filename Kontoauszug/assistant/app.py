@@ -2,6 +2,7 @@
 
 import base64
 import copy
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -52,6 +53,7 @@ SECRET_TTL = 15 * 60      # ... sooner while a PIN or WLAN password is in memory
 MAX_WIZARDS, PRUNE_EVERY = 20, 60
 FLAG_MAX_AGE = 2 * 60 * 60  # a stale setup flag must not keep the box open forever
 BUTTON_FLAG_MAX_AGE = 24 * 60 * 60  # GPIO flag: help may take a day, not forever
+CLAIM_IDLE = 30 * 60      # the open setup window belongs to one browser until it is idle this long
 MIN_PASSWORD = 10
 THROTTLE = 10             # seconds between WLAN scans/tests and printer searches per wizard
 ADMIN_IDLE, ADMIN_MAX = 15 * 60, 2 * 60 * 60
@@ -102,16 +104,53 @@ def hotspot_phase():
         return False
 
 
+def claim_path():
+    return paths.STATE_DIR / "setup-claim"
+
+
+def claimed_elsewhere():
+    """The open setup window (first install, GPIO reset) belongs to the first browser that
+    uses it, so nobody else on the LAN can take the box over meanwhile. The claim lapses
+    after CLAIM_IDLE without activity, or when the reset button is pressed again. The
+    hotspot phase (WLAN step only) is not claimed: the phone continues on the home
+    network in a new browser context afterwards."""
+    if hotspot_phase():
+        return False
+    mine = session.get("setup_claim")
+    digest = lambda t: hashlib.sha256(t.encode()).hexdigest()  # noqa: E731
+    try:
+        held = claim_path().read_text().strip()
+        mtime = claim_path().stat().st_mtime
+    except OSError:
+        held, mtime = "", 0
+    try:
+        button_at = flag_path().stat().st_mtime if setup_flag() == "button" else 0
+    except OSError:
+        button_at = 0
+    stale = not held or time.time() - mtime > CLAIM_IDLE or mtime < button_at
+    if not stale and isinstance(mine, str) and hmac.compare_digest(held, digest(mine)):
+        os.utime(claim_path())  # still active
+        return False
+    if not stale:
+        return True
+    mine = pysecrets.token_urlsafe(24)
+    paths.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    claim_path().write_text(digest(mine))
+    session["setup_claim"] = mine
+    return False
+
+
 def needs_admin():
     """Re-running the assistant on a configured box must not hand it to anyone on the LAN:
     only physical presence (GPIO reset) or the admin password opens it. The hotspot is no
-    exception: someone in radio range must not re-point the box to their own WLAN."""
+    exception: someone in radio range must not re-point the box to their own WLAN. While
+    the box is open (first install, GPIO reset) only the claiming browser gets in."""
     if setup_flag() == "button":
-        return False
+        return claimed_elsewhere()
     try:
         return bool(config.load()["admin"].get("password_hash"))
     except FileNotFoundError:
-        return False
+        return claimed_elsewhere()
     except (OSError, ValueError):
         return True  # unreadable config: fail closed
 
@@ -255,6 +294,19 @@ def trusted_wizard():
     w = wizard()
     w["trusted"] = True
     return w
+
+
+def refresh_claim():
+    """Keep the setup claim alive while its browser is active."""
+    mine = session.get("setup_claim")
+    if not isinstance(mine, str):
+        return
+    try:
+        if hmac.compare_digest(claim_path().read_text().strip(),
+                               hashlib.sha256(mine.encode()).hexdigest()):
+            os.utime(claim_path())
+    except OSError:
+        pass
 
 
 def end_wizard():
@@ -430,6 +482,7 @@ def index():
         if not (w and w.get("trusted")) and needs_admin() and not is_admin():
             return redirect(url_for(".admin"))
         w = w or trusted_wizard()
+        refresh_claim()
         return redirect(url_for(".step", name=STEPS[w["reached"]]))
     state = status.overall()
     sync_st, printer_st = read_status("sync"), read_status("printer")
@@ -472,6 +525,7 @@ def guard(name):
         if needs_admin() and not is_admin():
             return None, redirect(url_for(".admin"))
         w = trusted_wizard()
+    refresh_claim()
     if w["mode"] != "setup":
         return None, redirect("/")
     if hotspot_phase() and name != "wlan":
@@ -863,6 +917,7 @@ def finish(skip_sync):
     if rc == 0:
         system.run("apply")
         flag_path().unlink(missing_ok=True)
+        claim_path().unlink(missing_ok=True)
         (paths.STATE_DIR / "network.json").unlink(missing_ok=True)
     return rc
 
@@ -958,6 +1013,12 @@ def admin():
                                sec=security.overall(items))
     if setup_mode() and not needs_admin():
         return redirect("/")
+    if setup_mode() and not (base_cfg()["admin"].get("password_hash") or ""):
+        # open window, but another browser holds it - there is no password to log in with
+        return msg("Einrichtung läuft schon", "Die Box wird gerade in einem anderen Browser "
+                   "eingerichtet. Bitte dort weitermachen. Ist dort niemand mehr, geht es hier "
+                   "nach 30 Minuten ohne Aktivität weiter, oder sofort nach einem Druck auf die "
+                   "Reset-Taste.", links=[("/", "Neu laden")], code=409)
     error, ip, now = None, request.remote_addr or "", time.time()
     with current_app.lock:
         blocked = login_blocked(ip, now)

@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: auszugsdruck
+Version: 0.1.0
+Summary: Raspberry Pi box that fetches bank statements via FinTS and prints them
+License-Expression: Apache-2.0
+Requires-Python: >=3.11
+Requires-Dist: fints==5.0.1
+Requires-Dist: flask
+Requires-Dist: pyyaml
+Requires-Dist: cryptography
+Requires-Dist: waitress
